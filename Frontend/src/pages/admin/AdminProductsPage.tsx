@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Edit3,
@@ -8,7 +8,11 @@ import {
   XCircle,
 } from 'lucide-react';
 import { AdminLayout } from '../../components/layout/AdminLayout';
-import { ProductPhoto, UploadArea } from '../../components/ui/DataDisplay';
+import {
+  Pagination,
+  ProductPhoto,
+  UploadArea,
+} from '../../components/ui/DataDisplay';
 import { Modal } from '../../components/ui/Feedback';
 import {
   Button,
@@ -23,8 +27,17 @@ import { formatRupiah, formatStockNumber } from '../../utils/format';
 export const AdminProductsPage: React.FC = () => {
   const { products, inventory, saveProduct, toggleProductActive, pushToast } = useApp();
 
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(5);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | undefined>(undefined);
+
+  const totalPages = Math.max(1, Math.ceil(products.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paginatedProducts = useMemo(
+    () => products.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [products, safePage, pageSize]
+  );
 
   const [nama, setNama] = useState('');
   const [jenis, setJenis] = useState<JenisPaket>('Nasi Box');
@@ -135,104 +148,121 @@ export const AdminProductsPage: React.FC = () => {
         </Button>
       }
     >
-      <section className="overflow-hidden rounded-2xl border border-[#DCE5DA] bg-white">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[780px] text-sm">
-            <thead className="bg-[#EEF5EC] text-xs font-semibold text-[#243128]">
-              <tr>
-                <th className="px-4 py-3 text-left">Paket</th>
-                <th className="px-4 py-3 text-left">Jenis</th>
-                <th className="px-4 py-3 text-right">Harga/Porsi</th>
-                <th className="px-4 py-3 text-left">Komposisi</th>
-                <th className="px-4 py-3 text-left">Status</th>
-                <th className="px-4 py-3 text-right">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#EEF2EC]">
-              {products.map((p) => (
-                <tr key={p.id} className="hover:bg-[#F5F7F4]/70">
-                  <td className="px-4 py-3">
-                    <div className="flex items-center gap-3">
-                      <ProductPhoto
-                        src={p.fotoUrl}
-                        alt={p.nama}
-                        className="h-12 w-16 shrink-0 rounded-lg"
-                      />
-                      <div className="min-w-0">
-                        <p className="font-bold text-[#243128]">{p.nama}</p>
-                        <p className="max-w-xs truncate text-xs text-[#55645A]">
-                          {p.ringkasanIsi}
-                        </p>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 text-xs font-medium text-[#243128]">
-                    {p.jenis}
-                  </td>
-                  <td className="px-4 py-3 text-right font-bold text-[#245C3D]">
-                    {formatRupiah(p.hargaPerPorsi)}
-                  </td>
-                  <td className="px-4 py-3 text-xs text-[#55645A]">
-                    {p.komposisi.length} item (
-                    {p.komposisi
-                      .slice(0, 2)
-                      .map((k) => {
-                        const inv = inventory.find((i) => i.id === k.itemId);
-                        return inv
-                          ? `${inv.nama} ${formatStockNumber(k.jumlahPerPorsi)} ${inv.satuan}`
-                          : '';
-                      })
-                      .join(', ')}
-                    {p.komposisi.length > 2 ? ', ...' : ''})
-                  </td>
-                  <td className="px-4 py-3">
-                    {p.aktif ? (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-[#A8DAB5] bg-[#E6F4EA] px-2.5 py-1 text-xs font-semibold text-[#137333]">
-                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        Aktif
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-neutral-300 bg-neutral-100 px-2.5 py-1 text-xs font-semibold text-neutral-700">
-                        <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                        Nonaktif
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <div className="inline-flex items-center gap-2">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => openEdit(p)}
-                      >
-                        <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                        Sunting
-                      </Button>
-                      <Button
-                        variant={p.aktif ? 'ghost' : 'secondary'}
-                        size="sm"
-                        onClick={async () => {
-                          const result = await toggleProductActive(p.id);
-                          if (!result.ok) {
-                            pushToast({
-                              type: 'error',
-                              title: 'Status produk gagal diubah',
-                              message: result.error,
-                            });
-                          }
-                        }}
-                      >
-                        <Power className="h-3.5 w-3.5" aria-hidden="true" />
-                        {p.aktif ? 'Nonaktifkan' : 'Aktifkan'}
-                      </Button>
-                    </div>
-                  </td>
+      <div className="space-y-4">
+        <section className="overflow-hidden rounded-2xl border border-[#DCE5DA] bg-white">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[780px] text-sm">
+              <thead className="bg-[#EEF5EC] text-xs font-semibold text-[#243128]">
+                <tr>
+                  <th className="px-4 py-3 text-left">Paket</th>
+                  <th className="px-4 py-3 text-left">Jenis</th>
+                  <th className="px-4 py-3 text-right">Harga/Porsi</th>
+                  <th className="px-4 py-3 text-left">Komposisi</th>
+                  <th className="px-4 py-3 text-left">Status</th>
+                  <th className="px-4 py-3 text-right">Aksi</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+              </thead>
+              <tbody className="divide-y divide-[#EEF2EC]">
+                {paginatedProducts.map((p) => (
+                  <tr key={p.id} className="hover:bg-[#F5F7F4]/70">
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-3">
+                        <ProductPhoto
+                          src={p.fotoUrl}
+                          alt={p.nama}
+                          className="h-12 w-16 shrink-0 rounded-lg"
+                        />
+                        <div className="min-w-0">
+                          <p className="font-bold text-[#243128]">{p.nama}</p>
+                          <p className="max-w-xs truncate text-xs text-[#55645A]">
+                            {p.ringkasanIsi}
+                          </p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-xs font-medium text-[#243128] whitespace-nowrap">
+                      {p.jenis}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono font-bold text-[#245C3D] whitespace-nowrap">
+                      {formatRupiah(p.hargaPerPorsi)}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-[#55645A]">
+                      {p.komposisi.length} item (
+                      {p.komposisi
+                        .slice(0, 2)
+                        .map((k) => {
+                          const inv = inventory.find((i) => i.id === k.itemId);
+                          return inv
+                            ? `${inv.nama} ${formatStockNumber(k.jumlahPerPorsi)} ${inv.satuan}`
+                            : '';
+                        })
+                        .join(', ')}
+                      {p.komposisi.length > 2 ? ', ...' : ''})
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      {p.aktif ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-[#A8DAB5] bg-[#E6F4EA] px-2.5 py-1 text-xs font-semibold text-[#137333]">
+                          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          Aktif
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-neutral-300 bg-neutral-100 px-2.5 py-1 text-xs font-semibold text-neutral-700">
+                          <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                          Nonaktif
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => openEdit(p)}
+                        >
+                          <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                          Sunting
+                        </Button>
+                        <Button
+                          variant={p.aktif ? 'ghost' : 'secondary'}
+                          size="sm"
+                          onClick={async () => {
+                            const result = await toggleProductActive(p.id);
+                            if (!result.ok) {
+                              pushToast({
+                                type: 'error',
+                                title: 'Status produk gagal diubah',
+                                message: result.error,
+                              });
+                            }
+                          }}
+                        >
+                          <Power className="h-3.5 w-3.5" aria-hidden="true" />
+                          {p.aktif ? 'Nonaktifkan' : 'Aktifkan'}
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <Pagination
+          page={safePage}
+          totalPages={totalPages}
+          totalItems={products.length}
+          pageSize={pageSize}
+          itemLabel="paket"
+          pageSizeOptions={[5, 10, 20]}
+          alwaysShow
+          onPageChange={setPage}
+          onPageSizeChange={(nextSize) => {
+            setPageSize(nextSize);
+            setPage(1);
+          }}
+        />
+      </div>
 
       <Modal
         open={modalOpen}
@@ -368,9 +398,9 @@ export const AdminProductsPage: React.FC = () => {
                   return (
                     <div
                       key={idx}
-                      className="grid grid-cols-12 items-center gap-2 rounded-lg bg-white p-2.5 border border-[#DCE5DA]"
+                      className="grid grid-cols-1 gap-2 rounded-lg border border-[#DCE5DA] bg-white p-2.5 sm:grid-cols-12 sm:items-center"
                     >
-                      <div className="col-span-6">
+                      <div className="sm:col-span-6">
                         <select
                           aria-label={`Item komposisi ${idx + 1}`}
                           value={row.itemId}
@@ -391,7 +421,7 @@ export const AdminProductsPage: React.FC = () => {
                           ))}
                         </select>
                       </div>
-                      <div className="col-span-3">
+                      <div className="flex items-center gap-2 sm:col-span-6">
                         <input
                           type="number"
                           step="0.001"
@@ -406,18 +436,16 @@ export const AdminProductsPage: React.FC = () => {
                               )
                             );
                           }}
-                          className="h-10 w-full rounded-lg border border-[#CBD6C8] px-2.5 text-xs text-right"
+                          className="h-10 flex-1 rounded-lg border border-[#CBD6C8] px-2.5 text-right text-xs"
                         />
-                      </div>
-                      <div className="col-span-2 text-xs font-medium text-[#55645A]">
-                        {invItem?.satuan ?? '-'}
-                      </div>
-                      <div className="col-span-1 text-right">
+                        <span className="w-12 text-xs font-medium text-[#55645A]">
+                          {invItem?.satuan ?? '-'}
+                        </span>
                         <button
                           type="button"
                           onClick={() => removeCompRow(idx)}
                           aria-label="Hapus baris komposisi"
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#B42318] hover:bg-[#FEF3F2] cursor-pointer"
+                          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[#B42318] hover:bg-[#FEF3F2] cursor-pointer"
                         >
                           <Trash2 className="h-4 w-4" aria-hidden="true" />
                         </button>

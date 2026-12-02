@@ -1,10 +1,8 @@
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
-import fs from 'fs/promises';
 import path from 'path';
 import type { Request, RequestHandler } from 'express';
 import { getPool, sql, withTransaction } from '../config/database';
-import { env } from '../config/env';
 import { AppError } from '../utils/errors';
 import { dayjs, nowWIB, SQL_NOW_UTC, toWIB } from '../utils/datetime';
 import { ok } from '../utils/response';
@@ -12,6 +10,12 @@ import * as logService from '../services/log.service';
 import * as paymentService from '../services/pembayaran.service';
 import * as inventoryService from '../services/inventaris.service';
 import * as cancellationService from '../services/pembatalan.service';
+import {
+  deletePhoto,
+  generateStorageKey,
+  isS3NotFoundError,
+  uploadPhoto,
+} from '../services/storage.service';
 import { readPaymentProof } from './tsd-public.controller';
 
 function endpoint(
@@ -43,12 +47,12 @@ function imageMime(filename: string): string {
   throw new AppError('ERR-SYS-02', 500, 'Format file bukti tidak dikenal');
 }
 
-async function removeFile(filename: string): Promise<void> {
+async function removeStoredPhoto(key: string): Promise<void> {
   try {
-    await fs.unlink(filename);
+    await deletePhoto(key);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-      console.error('[UPLOAD] Gagal menghapus file sementara:', error);
+    if (!isS3NotFoundError(error)) {
+      console.error('[UPLOAD] Gagal menghapus foto dari Garage:', error);
     }
   }
 }
@@ -64,8 +68,12 @@ async function persistProduct(req: Request, create: boolean) {
     komposisi,
   } = req.body;
   const file = req.file;
-  const uploadedName = file?.filename ?? null;
+  let uploadedKey: string | null = null;
   let oldImage: string | null = null;
+  if (file) {
+    uploadedKey = generateStorageKey('produk', file.originalname);
+    await uploadPhoto(uploadedKey, file.buffer, file.mimetype);
+  }
   try {
     const data = await withTransaction(async (trx) => {
       let id: number;
@@ -76,7 +84,7 @@ async function persistProduct(req: Request, create: boolean) {
           .input('deskripsi', sql.NVarChar(1000), deskripsi)
           .input('isi', sql.NVarChar(1000), isi_paket)
           .input('harga', sql.Decimal(12, 2), Number(harga_per_porsi))
-          .input('foto', sql.NVarChar(255), uploadedName)
+          .input('foto', sql.NVarChar(255), uploadedKey)
           .input('aktif', sql.Bit, aktif)
           .query(`
             INSERT INTO dbo.produk (nama_paket, jenis_paket, deskripsi, isi_paket, harga_per_porsi, foto_path, aktif)
@@ -98,7 +106,7 @@ async function persistProduct(req: Request, create: boolean) {
           .input('deskripsi', sql.NVarChar(1000), deskripsi)
           .input('isi', sql.NVarChar(1000), isi_paket)
           .input('harga', sql.Decimal(12, 2), Number(harga_per_porsi))
-          .input('foto', sql.NVarChar(255), uploadedName ?? oldImage)
+          .input('foto', sql.NVarChar(255), uploadedKey ?? oldImage)
           .input('aktif', sql.Bit, aktif)
           .query(`
             UPDATE dbo.produk
@@ -139,12 +147,12 @@ async function persistProduct(req: Request, create: boolean) {
       return { id_produk: id, aktif };
     });
 
-    if (uploadedName && oldImage && oldImage !== uploadedName) {
-      await removeFile(path.resolve(env.upload.dir, path.basename(oldImage)));
+    if (uploadedKey && oldImage && oldImage !== uploadedKey) {
+      await removeStoredPhoto(oldImage);
     }
     return data;
   } catch (error) {
-    if (file) await removeFile(file.path);
+    if (uploadedKey) await removeStoredPhoto(uploadedKey);
     throw error;
   }
 }
@@ -237,7 +245,7 @@ export const viewPaymentProof = endpoint(async (req) => {
     const image = await readPaymentProof(storedPath);
     return { mime_type: imageMime(storedPath), content_base64: image.toString('base64') };
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+    if (isS3NotFoundError(error) || (error as NodeJS.ErrnoException).code === 'ENOENT') {
       throw new AppError('ERR-SYS-02', 500, 'Berkas bukti pembayaran tidak ditemukan di penyimpanan');
     }
     throw error;

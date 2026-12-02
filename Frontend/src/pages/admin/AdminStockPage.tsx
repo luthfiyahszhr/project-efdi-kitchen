@@ -184,6 +184,7 @@ export const AdminStockPage: React.FC = () => {
               <button
                 key={t}
                 type="button"
+                aria-pressed={activeTypeTab === t}
                 onClick={() => setActiveTypeTab(t)}
                 className={`min-h-[42px] rounded-full px-5 text-sm font-semibold cursor-pointer ${
                   activeTypeTab === t
@@ -206,6 +207,7 @@ export const AdminStockPage: React.FC = () => {
                     <th className="px-4 py-3 text-left">Satuan</th>
                     <th className="px-4 py-3 text-right">Batas Minimum</th>
                     <th className="px-4 py-3 text-left">Kondisi</th>
+                    <th className="px-4 py-3 text-right">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#EEF2EC]">
@@ -231,7 +233,7 @@ export const AdminStockPage: React.FC = () => {
                         <p className="font-semibold text-[#243128]">
                           {item.nama}
                         </p>
-                        <p className="text-[11px] text-[#55645A]">
+                        <p className="text-xs text-[#55645A]">
                           {item.sudahDigunakan
                             ? 'Sudah dipakai pada komposisi/pesanan (satuan terkunci)'
                             : 'Belum digunakan'}
@@ -249,6 +251,26 @@ export const AdminStockPage: React.FC = () => {
                           : 'Belum diatur'}
                       </td>
                       <td className="px-4 py-3">{renderCondition(item)}</td>
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedItemId(item.id);
+                            setFormMode('mutasi');
+                            setBatasMinStr(
+                              item.batasMinimum !== null
+                                ? String(item.batasMinimum)
+                                : ''
+                            );
+                          }}
+                          className="inline-flex rounded-lg border border-[#CBD6C8] bg-white px-2.5 py-1 text-xs font-semibold text-[#245C3D] hover:bg-[#EEF5EC] cursor-pointer"
+                        >
+                          {selectedItemId === item.id && formMode === 'mutasi'
+                            ? 'Terpilih'
+                            : 'Ubah'}
+                        </button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>

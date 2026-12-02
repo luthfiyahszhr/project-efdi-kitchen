@@ -51,8 +51,24 @@ async function verifyGoogleRecaptcha(token: string): Promise<void> {
     throw new AppError('ERR-SYS-01', 503, 'Layanan verifikasi CAPTCHA tidak tersedia');
   }
 
-  const result = await response.json() as { success?: boolean };
-  if (!result.success) throw new AppError('ERR-VAL-08', 422, 'Verifikasi CAPTCHA gagal. Silakan coba lagi.');
+  const result = await response.json() as {
+    success?: boolean;
+    'error-codes'?: string[];
+    hostname?: string;
+  };
+  if (!result.success) {
+    const codes = result['error-codes'] ?? [];
+    console.error('[reCAPTCHA] siteverify ditolak Google:', {
+      codes,
+      secretPrefix: `${env.googleRecaptchaSecret.slice(0, 12)}...`,
+    });
+    const detail = codes.length > 0 ? ` (${codes.join(', ')})` : '';
+    throw new AppError(
+      'ERR-VAL-08',
+      422,
+      `Verifikasi CAPTCHA gagal${detail}. Silakan coba lagi.`,
+    );
+  }
 }
 
 export const register: RequestHandler = async (req, res, next) => {

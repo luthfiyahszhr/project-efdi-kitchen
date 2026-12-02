@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { CustomerLayout } from '../../components/layout/CustomerLayout';
 import { StoreStatusBanner } from '../../components/ui/Badges';
+import { ProductPhoto } from '../../components/ui/DataDisplay';
 import {
   Button,
   DatePicker,
@@ -67,11 +68,7 @@ export const OrderFormPage: React.FC = () => {
       ? currentUser.namaLengkap
       : ''
   );
-  const [noKontak, setNoKontak] = useState(() =>
-    initialChannel === 'Online' && currentUser?.role === 'Customer'
-      ? '081234567890'
-      : ''
-  );
+  const [noKontak, setNoKontak] = useState('');
   const [tanggalAcara, setTanggalAcara] = useState(() =>
     initialChannel === 'Datang Langsung' ? todayWib : tomorrowWib
   );
@@ -97,6 +94,7 @@ export const OrderFormPage: React.FC = () => {
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const parsedLines = useMemo(() => {
     return rows.map((r) => {
@@ -200,33 +198,38 @@ export const OrderFormPage: React.FC = () => {
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
-    const res = await createOrder({
-      namaPelanggan,
-      noKontak,
-      kanal,
-      tanggalAcara,
-      waktuAcara,
-      catatan,
-      items: rows.map((r) => ({
-        produkId: Number(r.produkId),
-        jumlahPorsi: Number(r.jumlahPorsi),
-      })),
-    });
+    setIsSubmitting(true);
+    try {
+      const res = await createOrder({
+        namaPelanggan,
+        noKontak,
+        kanal,
+        tanggalAcara,
+        waktuAcara,
+        catatan,
+        items: rows.map((r) => ({
+          produkId: Number(r.produkId),
+          jumlahPorsi: Number(r.jumlahPorsi),
+        })),
+      });
 
-    if (!res.ok || !res.order) {
-      setSubmitError(res.error || 'Gagal membuat pesanan.');
-      return;
+      if (!res.ok || !res.order) {
+        setSubmitError(res.error || 'Gagal membuat pesanan.');
+        return;
+      }
+
+      setOrderDraft(null);
+      navigate(`/pesanan/${res.order.kodePesanan}/ringkasan`);
+    } finally {
+      setIsSubmitting(false);
     }
-
-    setOrderDraft(null);
-    navigate(`/pesanan/${res.order.kodePesanan}/ringkasan`);
   };
 
   return (
     <CustomerLayout>
-      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+      <div className="animate-fade-up mx-auto max-w-6xl px-4 py-8 pb-28 sm:px-6 lg:pb-8">
         <div className="mb-6">
-          <h1 className="font-brand text-2xl font-bold text-[#243128] sm:text-3xl">
+          <h1 className="text-2xl font-bold tracking-tight text-[#243128] sm:text-3xl">
             Formulir Pemesanan Katering
           </h1>
           <p className="mt-1 text-sm text-[#55645A]">
@@ -433,11 +436,30 @@ export const OrderFormPage: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="mt-3 flex items-center justify-between border-t border-[#DCE5DA] pt-2.5 text-xs">
-                      <span className="text-[#55645A]">Subtotal baris ini</span>
-                      <span className="font-bold text-[#243128]">
-                        {formatRupiah(line.subtotal)}
-                      </span>
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-[#DCE5DA] pt-3 text-xs">
+                      {line.prod && (
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                          <ProductPhoto
+                            src={line.prod.fotoUrl}
+                            alt={line.prod.nama}
+                            className="h-10 w-14 shrink-0 rounded-lg border border-[#DCE5DA]"
+                          />
+                          <div className="min-w-0">
+                            <span className="inline-block rounded-full bg-[#EEF5EC] px-2 py-0.5 text-xs font-semibold text-[#245C3D]">
+                              {line.prod.jenis}
+                            </span>
+                            <p className="mt-0.5 truncate text-xs text-[#55645A]">
+                              {line.prod.ringkasanIsi}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+                      <div className="ml-auto text-right">
+                        <span className="block text-[#55645A]">Subtotal baris ini</span>
+                        <span className="text-sm font-bold text-[#243128]">
+                          {formatRupiah(line.subtotal)}
+                        </span>
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -551,13 +573,41 @@ export const OrderFormPage: React.FC = () => {
               <Button
                 type="submit"
                 variant="primary"
-                disabled={!effectiveStoreStatus.isOpen}
+                loading={isSubmitting}
+                disabled={!effectiveStoreStatus.isOpen || isSubmitting}
                 className="mt-5 w-full"
               >
                 <ShoppingBag className="h-4 w-4" aria-hidden="true" />
                 Buat Pesanan
               </Button>
             </aside>
+          </div>
+
+          {/* Mobile Sticky Summary & Submit Bar */}
+          <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#DCE5DA] bg-white/95 px-4 py-3 backdrop-blur-xs lg:hidden">
+            <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs text-[#55645A]">
+                  Total Estimasi ({parsedLines.reduce((s, l) => s + l.qty, 0)} porsi)
+                </p>
+                <p className="truncate text-base font-bold text-[#245C3D]">
+                  {formatRupiah(totalHarga)}{' '}
+                  <span className="text-xs font-semibold text-[#55645A]">
+                    • DP {formatRupiah(dpMinimum)}
+                  </span>
+                </p>
+              </div>
+              <Button
+                type="submit"
+                variant="primary"
+                loading={isSubmitting}
+                disabled={!effectiveStoreStatus.isOpen || isSubmitting}
+                className="shrink-0"
+              >
+                <ShoppingBag className="h-4 w-4" aria-hidden="true" />
+                Buat Pesanan
+              </Button>
+            </div>
           </div>
         </form>
       </div>

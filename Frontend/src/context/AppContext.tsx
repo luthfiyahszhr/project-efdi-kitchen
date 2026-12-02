@@ -4,11 +4,10 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
+  useRef,
   useState,
 } from 'react';
-import {
-  INITIAL_OPERATIONAL_SETTINGS,
-} from '../data/mockData';
 import type {
   EffectiveStoreStatus,
   InventoryItem,
@@ -28,6 +27,19 @@ import type {
   UserAccount,
 } from '../types/domain';
 import { ApiError, mutateApi, postApi, resolveMediaUrl, TsdEndpoints } from '../services/api';
+
+const DEFAULT_OPERATIONAL_SETTINGS: OperationalSettings = {
+  mode: 'Otomatis',
+  jadwal: [
+    { hari: 'Senin', aktif: true, jamBuka: '08:00', jamTutup: '20:00' },
+    { hari: 'Selasa', aktif: true, jamBuka: '08:00', jamTutup: '20:00' },
+    { hari: 'Rabu', aktif: true, jamBuka: '08:00', jamTutup: '20:00' },
+    { hari: 'Kamis', aktif: true, jamBuka: '08:00', jamTutup: '20:00' },
+    { hari: 'Jumat', aktif: true, jamBuka: '08:00', jamTutup: '20:00' },
+    { hari: 'Sabtu', aktif: true, jamBuka: '08:00', jamTutup: '18:00' },
+    { hari: 'Minggu', aktif: false, jamBuka: '08:00', jamTutup: '16:00' },
+  ],
+};
 
 interface BackendBootstrap {
   currentUser: Omit<UserAccount, 'password'>;
@@ -85,13 +97,20 @@ function mapOperationalStatus(status: BackendOperationalStatus): EffectiveStoreS
 }
 
 function dataUrlToFile(dataUrl: string, filename: string): File {
-  const match = dataUrl.match(/^data:(image\/(?:jpeg|png));base64,(.+)$/);
-  if (!match) throw new Error('File harus berupa gambar JPG atau PNG.');
-  const binary = atob(match[2]);
-  const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
-  const extension = match[1] === 'image/png' ? '.png' : '.jpg';
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx === -1) throw new Error('File harus berupa gambar JPG atau PNG.');
+  const header = dataUrl.slice(0, commaIdx);
+  const mimeMatch = header.match(/^data:(image\/(?:jpeg|png));base64$/);
+  if (!mimeMatch) throw new Error('File harus berupa gambar JPG atau PNG.');
+  const binary = atob(dataUrl.slice(commaIdx + 1));
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  const extension = mimeMatch[1] === 'image/png' ? '.png' : '.jpg';
   const name = filename.replace(/\.[^.]+$/, '');
-  return new File([bytes], `${name}${extension}`, { type: match[1] });
+  return new File([bytes], `${name}${extension}`, { type: mimeMatch[1] });
 }
 
 export interface StockShortage {
@@ -117,7 +136,6 @@ interface AppContextValue {
   lockedUntil: number | null;
   isAccountLocked: boolean;
   sessionTimeoutMinutes: number;
-  lastActivityAt: number;
   orderDraft: OrderDraft | null;
   setOrderDraft: (draft: OrderDraft | null) => void;
   login: (
@@ -161,6 +179,7 @@ interface AppContextValue {
 
   // Inventory
   inventory: InventoryItem[];
+  logOpenStockInput: () => Promise<void>;
   createInventoryItem: (payload: {
     nama: string;
     tipe: InventoryType;
@@ -240,11 +259,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
   const [failedLoginAttempts, setFailedLoginAttempts] = useState(0);
   const [lockedUntil, setLockedUntil] = useState<number | null>(null);
-  const [lastActivityAt, setLastActivityAt] = useState<number>(() => Date.now());
+  const lastActivityRef = useRef<number>(0);
   const [orderDraft, setOrderDraft] = useState<OrderDraft | null>(null);
 
   const [operationalSettings, setOperationalSettings] =
-    useState<OperationalSettings>(INITIAL_OPERATIONAL_SETTINGS);
+    useState<OperationalSettings>(DEFAULT_OPERATIONAL_SETTINGS);
   const [storeStatus, setStoreStatus] = useState<EffectiveStoreStatus>({
     isOpen: false,
     mode: 'Otomatis',
@@ -257,12 +276,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
-  // Live ticker so store status & 8-min countdown react naturally
+  // Only tick when an account lock timer is active to avoid unnecessary periodic re-renders
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
   useEffect(() => {
-    const timer = window.setInterval(() => setNowTick(Date.now()), 15000);
+    if (!lockedUntil || Date.now() >= lockedUntil) return;
+    const timer = window.setInterval(() => setNowTick(Date.now()), 5000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [lockedUntil]);
 
   const applyBootstrap = useCallback((data: BackendBootstrap) => {
     setCurrentUser(data.currentUser);
@@ -283,7 +303,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         jadwal: data.operationalSettings.jadwal,
       });
     }
-    setLastActivityAt(Date.now());
+    lastActivityRef.current = Date.now();
     setAuthReady(true);
   }, []);
   const refreshBootstrap = useCallback(async () => {
@@ -423,15 +443,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     [pushToast]
   );
 
-  // Track user activity & enforce 60 minutes inactivity timeout
+  // Track user activity via ref (zero re-renders on scroll/keydown) & enforce 60 minutes inactivity timeout
   useEffect(() => {
     if (!currentUser) return;
-    const handleActivity = () => setLastActivityAt(Date.now());
+    lastActivityRef.current = Date.now();
+    const handleActivity = () => {
+      lastActivityRef.current = Date.now();
+    };
     const events = ['mousedown', 'keydown', 'touchstart', 'scroll'];
     events.forEach((ev) => window.addEventListener(ev, handleActivity, { passive: true }));
 
     const interval = window.setInterval(() => {
-      if (Date.now() - lastActivityAt >= SESSION_TIMEOUT_MS) {
+      if (Date.now() - lastActivityRef.current >= SESSION_TIMEOUT_MS) {
         logout('Sesi berakhir otomatis setelah 60 menit tidak aktif. Silakan masuk kembali.');
       }
     }, 10000);
@@ -440,7 +463,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       events.forEach((ev) => window.removeEventListener(ev, handleActivity));
       window.clearInterval(interval);
     };
-  }, [currentUser, lastActivityAt, logout]);
+  }, [currentUser, logout]);
 
   const simulateSessionExpired = useCallback(() => {
     if (!currentUser) return;
@@ -676,6 +699,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     },
     [products, pushToast, refreshBootstrap]
   );
+
+  const logOpenStockInput = useCallback(async () => {
+    try {
+      await postApi(TsdEndpoints.admin.bukaInputStok);
+    } catch {
+      // Non-blocking audit log call before navigating to /admin/stok
+    }
+  }, []);
 
   const createInventoryItem = useCallback(
     async (payload: {
@@ -1369,49 +1400,94 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     [orders, payments, pushToast, refreshBootstrap]
   );
 
-  const value: AppContextValue = {
-    authReady,
-    currentUser,
-    users,
-    failedLoginAttempts,
-    lockedUntil,
-    isAccountLocked: Boolean(lockedUntil && nowTick < lockedUntil),
-    sessionTimeoutMinutes: 60,
-    lastActivityAt,
-    orderDraft,
-    setOrderDraft,
-    login,
-    registerCustomer,
-    logout,
-    simulateSessionExpired,
-    resetCustomerPassword,
-    operationalSettings,
-    effectiveStoreStatus,
-    saveOperationalSettings,
-    products,
-    saveProduct,
-    toggleProductActive,
-    inventory,
-    createInventoryItem,
-    mutateInventory,
-    orders,
-    payments,
-    getVerifiedPaidAmount,
-    getRemainingBalance,
-    getOrderPayments,
-    fetchPaymentProof,
-    downloadNota,
-    createOrder,
-    uploadPaymentProof,
-    verifyPayment,
-    recordCashPayment,
-    advanceOrderStatus,
-    cancelOrderByCustomer,
-    cancelOrderByAdmin,
-    toasts,
-    pushToast,
-    dismissToast,
-  };
+  const isAccountLocked = Boolean(lockedUntil && nowTick < lockedUntil);
+
+  const value: AppContextValue = useMemo(
+    () => ({
+      authReady,
+      currentUser,
+      users,
+      failedLoginAttempts,
+      lockedUntil,
+      isAccountLocked,
+      sessionTimeoutMinutes: 60,
+      orderDraft,
+      setOrderDraft,
+      login,
+      registerCustomer,
+      logout,
+      simulateSessionExpired,
+      resetCustomerPassword,
+      operationalSettings,
+      effectiveStoreStatus,
+      saveOperationalSettings,
+      products,
+      saveProduct,
+      toggleProductActive,
+      inventory,
+      logOpenStockInput,
+      createInventoryItem,
+      mutateInventory,
+      orders,
+      payments,
+      getVerifiedPaidAmount,
+      getRemainingBalance,
+      getOrderPayments,
+      fetchPaymentProof,
+      downloadNota,
+      createOrder,
+      uploadPaymentProof,
+      verifyPayment,
+      recordCashPayment,
+      advanceOrderStatus,
+      cancelOrderByCustomer,
+      cancelOrderByAdmin,
+      toasts,
+      pushToast,
+      dismissToast,
+    }),
+    [
+      authReady,
+      currentUser,
+      users,
+      failedLoginAttempts,
+      lockedUntil,
+      isAccountLocked,
+      orderDraft,
+      login,
+      registerCustomer,
+      logout,
+      simulateSessionExpired,
+      resetCustomerPassword,
+      operationalSettings,
+      effectiveStoreStatus,
+      saveOperationalSettings,
+      products,
+      saveProduct,
+      toggleProductActive,
+      inventory,
+      logOpenStockInput,
+      createInventoryItem,
+      mutateInventory,
+      orders,
+      payments,
+      getVerifiedPaidAmount,
+      getRemainingBalance,
+      getOrderPayments,
+      fetchPaymentProof,
+      downloadNota,
+      createOrder,
+      uploadPaymentProof,
+      verifyPayment,
+      recordCashPayment,
+      advanceOrderStatus,
+      cancelOrderByCustomer,
+      cancelOrderByAdmin,
+      toasts,
+      pushToast,
+      dismissToast,
+    ]
+  );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 };
