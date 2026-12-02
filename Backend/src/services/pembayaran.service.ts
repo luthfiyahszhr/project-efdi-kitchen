@@ -1,9 +1,9 @@
-import fs from 'fs';
 import { sql, withTransaction } from '../config/database';
 import { AppError } from '../utils/errors';
 import { SQL_NOW_UTC } from '../utils/datetime';
 import type { AuthUser } from '../types/express';
 import * as logSvc from './log.service';
+import { deletePhoto, generateStorageKey, uploadPhoto } from './storage.service';
 
 const sen = (n: number | string) => Math.round(Number(n) * 100);
 
@@ -23,15 +23,14 @@ export async function uploadBukti({
   // CK_Bayar_bukti: TUNAI tanpa bukti, selain TUNAI wajib ada bukti
   if (metode === 'TUNAI') {
     if (!isStaff) throw new AppError('ERR-PAY-04', 409);
-    if (file) {
-      try {
-        await fs.promises.unlink(file.path);
-      } catch (error) {
-        console.error('[UPLOAD] Gagal menghapus file bukti tunai:', error);
-      }
-    }
   } else if (!file) {
     throw new AppError('ERR-VAL-05', 422, 'File bukti wajib diunggah');
+  }
+
+  let uploadedKey: string | null = null;
+  if (metode !== 'TUNAI' && file) {
+    uploadedKey = generateStorageKey('bukti', file.originalname);
+    await uploadPhoto(uploadedKey, file.buffer, file.mimetype);
   }
 
   try {
@@ -90,7 +89,7 @@ export async function uploadBukti({
         .input('jenis', sql.NVarChar(15), jenis)
         .input('metode', sql.NVarChar(15), metode)
         .input('nominal', sql.Decimal(12, 2), nominal)
-        .input('buktiPath', sql.NVarChar(255), metode === 'TUNAI' ? null : file!.filename)
+        .input('buktiPath', sql.NVarChar(255), uploadedKey)
         .input('statusSebelum', sql.NVarChar(25), order.status_pembayaran)
         .input('dicatatOleh', sql.Int, isStaff ? user.id : null)
         .query(`
@@ -126,11 +125,11 @@ export async function uploadBukti({
       };
     });
   } catch (err) {
-    if (file) {
+    if (uploadedKey) {
       try {
-        await fs.promises.unlink(file.path);
+        await deletePhoto(uploadedKey);
       } catch (cleanupError) {
-        console.error('[UPLOAD] Gagal menghapus file setelah transaksi gagal:', cleanupError);
+        console.error('[UPLOAD] Gagal menghapus file dari Garage setelah transaksi gagal:', cleanupError);
       }
     }
     throw err;

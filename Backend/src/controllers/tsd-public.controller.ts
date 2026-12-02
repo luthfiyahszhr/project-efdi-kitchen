@@ -12,6 +12,11 @@ import * as orderService from '../services/pesanan.service';
 import * as paymentService from '../services/pembayaran.service';
 import * as cancellationService from '../services/pembatalan.service';
 import * as operationalService from '../services/operasional.service';
+import {
+  getPhotoBuffer,
+  getPhotoStream,
+  isS3NotFoundError,
+} from '../services/storage.service';
 
 function endpoint(
   action: (req: Request) => Promise<unknown>,
@@ -246,6 +251,12 @@ export const cancelOrder = endpoint(async (req) => {
   });
 }, 200);
 
+function inferImageContentType(key: string): string {
+  const ext = path.extname(key).toLowerCase();
+  if (ext === '.png') return 'image/png';
+  return 'image/jpeg';
+}
+
 export const serveProductImage: RequestHandler = async (req, res, next) => {
   try {
     const id = Number(req.params.id_produk);
@@ -254,18 +265,54 @@ export const serveProductImage: RequestHandler = async (req, res, next) => {
     const result = await pool.request()
       .input('id', sql.Int, id)
       .query(`SELECT foto_path FROM dbo.produk WHERE id_produk = @id AND aktif = 1`);
-    const storedName = result.recordset[0]?.foto_path;
-    if (typeof storedName !== 'string' || !storedName) throw new AppError('ERR-CAT-04', 404);
-    const filename = path.basename(storedName);
-    const filePath = path.resolve(env.upload.dir, filename);
-    if (!filePath.startsWith(path.resolve(env.upload.dir) + path.sep)) throw new AppError('ERR-CAT-04', 404);
-    return res.sendFile(filePath, (error) => {
-      if (error && !res.headersSent) next(error);
-    });
+    const storedKey = result.recordset[0]?.foto_path;
+    if (typeof storedKey !== 'string' || !storedKey) throw new AppError('ERR-CAT-04', 404);
+
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+
+    try {
+      const { stream, contentType, contentLength } = await getPhotoStream(storedKey);
+      res.setHeader('Content-Type', contentType || inferImageContentType(storedKey));
+      if (contentLength !== undefined) {
+        res.setHeader('Content-Length', String(contentLength));
+      }
+      stream.on('error', (streamError) => {
+        if (!res.headersSent) next(streamError);
+        else res.destroy(streamError);
+      });
+      stream.pipe(res);
+      return;
+    } catch (error) {
+      if (!isS3NotFoundError(error)) throw error;
+
+      // Fallback untuk foto lama yang masih tersimpan di disk lokal sebelum migrasi ke Garage
+      const filename = path.basename(storedKey);
+      const filePath = path.resolve(env.upload.dir, filename);
+      if (!filePath.startsWith(path.resolve(env.upload.dir) + path.sep)) throw new AppError('ERR-CAT-04', 404);
+      return res.sendFile(filePath, (sendError) => {
+        if (sendError && !res.headersSent) {
+          if ((sendError as NodeJS.ErrnoException).code === 'ENOENT') {
+            next(new AppError('ERR-CAT-04', 404));
+          } else {
+            next(sendError);
+          }
+        }
+      });
+    }
   } catch (error) {
     next(error);
   }
 };
 
 export const paymentProofImagePath = (storedPath: string) => path.resolve(env.upload.dir, path.basename(storedPath));
-export const readPaymentProof = (storedPath: string) => fs.readFile(paymentProofImagePath(storedPath));
+export const readPaymentProof = async (storedPath: string): Promise<Buffer> => {
+  try {
+    const { buffer } = await getPhotoBuffer(storedPath);
+    return buffer;
+  } catch (error) {
+    if (!isS3NotFoundError(error)) throw error;
+    // Fallback untuk bukti pembayaran lama di disk lokal
+    return fs.readFile(paymentProofImagePath(storedPath));
+  }
+};

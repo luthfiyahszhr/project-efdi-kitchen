@@ -68,28 +68,30 @@ export const OrderSummaryPage: React.FC = () => {
     (p) => p.jenis === 'Pelunasan' && p.status === 'Menunggu Verifikasi'
   );
 
-  const copyCode = async () => {
+  const copyText = async (label: string, value: string) => {
     try {
-      await navigator.clipboard.writeText(order.kodePesanan);
+      await navigator.clipboard.writeText(value);
       pushToast({
         type: 'success',
-        title: 'Kode Pesanan Disalin',
-        message: `${order.kodePesanan} siap ditempel.`,
+        title: `${label} Disalin`,
+        message: `${value} siap ditempel.`,
       });
     } catch {
       pushToast({
         type: 'info',
         title: 'Salin Manual',
-        message: `Kode pesanan Anda: ${order.kodePesanan}`,
+        message: `${label}: ${value}`,
       });
     }
   };
 
+  const copyCode = () => copyText('Kode Pesanan', order.kodePesanan);
+
   return (
     <CustomerLayout>
-      <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 space-y-6">
+      <div className="animate-fade-up mx-auto max-w-4xl px-4 py-8 sm:px-6 space-y-6">
         {/* Confirmation Banner */}
-        <div className="rounded-2xl border border-[#A8DAB5] bg-[#EEF5EC] p-6">
+        <div className="rounded-2xl border border-[#B7E1C1] bg-[#EEF5EC] p-6">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-3">
               <CheckCircle2
@@ -97,7 +99,7 @@ export const OrderSummaryPage: React.FC = () => {
                 aria-hidden="true"
               />
               <div>
-                <h1 className="font-brand text-2xl font-bold text-[#243128]">
+                <h1 className="text-2xl font-bold tracking-tight text-[#243128]">
                   Pesanan Berhasil Dibuat
                 </h1>
                 <p className="mt-1 text-sm text-[#45544A]">
@@ -107,12 +109,12 @@ export const OrderSummaryPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex items-center gap-2 rounded-xl border border-[#C5DEC1] bg-white px-4 py-3">
+            <div className="flex items-center gap-2.5 rounded-xl border border-[#C5DEC1] bg-white px-4 py-3 shadow-2xs">
               <div>
-                <p className="text-[11px] font-medium text-[#55645A]">
+                <p className="text-xs font-medium text-[#55645A]">
                   Kode Pesanan
                 </p>
-                <p className="font-mono text-xl font-bold tracking-wider text-[#245C3D]">
+                <p className="text-xl font-bold tracking-wider text-[#245C3D] tabular-nums">
                   {order.kodePesanan}
                 </p>
               </div>
@@ -229,7 +231,7 @@ export const OrderSummaryPage: React.FC = () => {
                 <span>Sisa Pembayaran Saat Ini</span>
                 <span>{formatRupiah(sisaSaatIni)}</span>
               </div>
-              <p className="text-[11px] text-[#45544A]">
+              <p className="text-xs text-[#45544A]">
                 Unggahan bukti yang masih menunggu verifikasi belum mengurangi
                 saldo hingga diverifikasi pengelola.
               </p>
@@ -261,8 +263,8 @@ export const OrderSummaryPage: React.FC = () => {
               <div className="mt-3 flex items-center gap-4">
                 <div className="flex h-24 w-24 shrink-0 flex-col items-center justify-center rounded-lg border-2 border-dashed border-[#9A6700] bg-white p-2 text-center">
                   <QrCode className="h-10 w-10 text-[#9A6700]" aria-hidden="true" />
-                  <span className="mt-1 text-[9px] font-bold uppercase text-[#9A6700]">
-                    QR SIMULASI
+                  <span className="mt-1 text-xs font-bold uppercase text-[#9A6700]">
+                     SIMULASI
                   </span>
                 </div>
                 <div className="text-xs leading-relaxed text-[#55645A]">
@@ -279,9 +281,19 @@ export const OrderSummaryPage: React.FC = () => {
 
             {/* Bank Transfer Placeholder */}
             <div className="rounded-xl border border-[#DCE5DA] bg-[#F5F7F4] p-4">
-              <div className="flex items-center gap-2 text-sm font-bold text-[#243128]">
-                <Landmark className="h-4 w-4 text-[#245C3D]" aria-hidden="true" />
-                Transfer Bank (Rekening Placeholder)
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-sm font-bold text-[#243128]">
+                  <Landmark className="h-4 w-4 text-[#245C3D]" aria-hidden="true" />
+                  Transfer Bank (Rekening Placeholder)
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void copyText('Nomor Rekening', '00001234567890')}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#CBD6C8] bg-white px-2.5 py-1 text-xs font-semibold text-[#245C3D] hover:bg-[#EEF5EC] cursor-pointer"
+                >
+                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  Salin Rekening
+                </button>
               </div>
               <dl className="mt-3 space-y-1.5 text-xs">
                 <div className="flex justify-between">

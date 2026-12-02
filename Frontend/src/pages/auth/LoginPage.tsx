@@ -72,8 +72,8 @@ export const LoginPage: React.FC = () => {
 
   return (
     <CustomerLayout>
-      <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:py-12">
-        <div className="grid grid-cols-1 overflow-hidden rounded-2xl border border-[#DCE5DA] bg-white shadow-sm lg:grid-cols-12">
+      <div className="animate-fade-up mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:py-12">
+        <div className="grid grid-cols-1 overflow-hidden rounded-2xl border border-[#E2E8E0] bg-white shadow-xs lg:grid-cols-12">
           {/* Left supportive food photography */}
           <div className="relative hidden bg-[#EEF5EC] lg:col-span-5 lg:block">
             <img
@@ -187,7 +187,13 @@ export const LoginPage: React.FC = () => {
                 }
               />
 
-              <Button type="submit" variant="primary" className="w-full" disabled={isLocked || isSubmitting}>
+              <Button
+                type="submit"
+                variant="primary"
+                loading={isSubmitting}
+                className="w-full"
+                disabled={isLocked || isSubmitting}
+              >
                 Masuk
               </Button>
             </form>

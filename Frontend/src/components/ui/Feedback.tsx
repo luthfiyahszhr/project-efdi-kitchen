@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useId, useRef } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -44,7 +44,7 @@ export const ToastContainer: React.FC = () => {
           <div
             key={t.id}
             role="status"
-            className={`flex items-start gap-3 rounded-xl border p-4 shadow-md ${s.wrap}`}
+            className={`animate-fade-up flex items-start gap-3 rounded-xl border p-4 shadow-lg backdrop-blur-xs ${s.wrap}`}
           >
             {s.icon}
             <div className="min-w-0 flex-1">
@@ -83,29 +83,86 @@ export const Modal: React.FC<ModalProps> = ({
   children,
   maxWidthClass = 'max-w-lg',
 }) => {
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
   useEffect(() => {
     if (!open) return;
+    const previousActive = document.activeElement as HTMLElement | null;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const focusTimer = window.setTimeout(() => {
+      const container = dialogRef.current;
+      if (!container) return;
+      const focusable = container.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      );
+      if (focusable.length > 0) {
+        focusable[0].focus();
+      } else {
+        container.focus();
+      }
+    }, 10);
+
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+      if (e.key === 'Tab' && dialogRef.current) {
+        const focusable = dialogRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prevOverflow;
+      previousActive?.focus?.();
+    };
+  }, [open]);
 
   if (!open) return null;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#18221B]/40 p-4 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
-      aria-label={title}
+      aria-labelledby={titleId}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div
-        className={`w-full ${maxWidthClass} max-h-[90vh] overflow-y-auto rounded-2xl border border-[#DCE5DA] bg-white p-6 shadow-xl`}
+        ref={dialogRef}
+        tabIndex={-1}
+        data-lenis-prevent
+        className={`w-full ${maxWidthClass} max-h-[90vh] overflow-y-auto rounded-2xl border border-[#DFDBD0] bg-white p-6 shadow-xl outline-none`}
       >
         <div className="flex items-center justify-between gap-4 border-b border-[#EEF2EC] pb-4">
-          <h2 className="text-lg font-bold text-[#243128]">{title}</h2>
+          <h2 id={titleId} className="text-lg font-bold text-[#243128]">
+            {title}
+          </h2>
           <button
             type="button"
             onClick={onClose}

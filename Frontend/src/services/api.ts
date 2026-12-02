@@ -156,6 +156,7 @@ export const TsdEndpoints = {
     ubahProduk: (idProduk: number) => `/admin/produk/${idProduk}`,
     aktifProduk: (idProduk: number) => `/admin/produk/${idProduk}/aktif`,
     hitungKebutuhan: '/admin/kebutuhan/hitung',
+    bukaInputStok: '/admin/kebutuhan/input-stok',
     cariStok: '/admin/stok/cari',
     buatItem: '/admin/item',
     mutasiStok: (idItem: number) => `/admin/stok/${idItem}/mutasi`,

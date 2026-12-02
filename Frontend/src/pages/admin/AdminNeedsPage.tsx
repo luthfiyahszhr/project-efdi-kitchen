@@ -30,7 +30,7 @@ interface NeedRow {
 }
 
 export const AdminNeedsPage: React.FC = () => {
-  const { orders, products, inventory, pushToast } = useApp();
+  const { orders, products, inventory, logOpenStockInput, pushToast } = useApp();
   const navigate = useNavigate();
 
   const [selectedDate, setSelectedDate] = useState(() => getTodayWibDate());
@@ -112,7 +112,10 @@ export const AdminNeedsPage: React.FC = () => {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => navigate('/admin/stok')}
+            onClick={async () => {
+              await logOpenStockInput();
+              navigate('/admin/stok');
+            }}
           >
             <Boxes className="h-4 w-4" aria-hidden="true" />
             Input Stok Baru

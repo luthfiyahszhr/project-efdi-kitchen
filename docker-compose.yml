@@ -1,0 +1,16 @@
+services:
+  garage:
+    image: dxflrs/garage:v2.0.0
+    container_name: garage
+    restart: unless-stopped
+    volumes:
+      - ./docker/garage.toml:/etc/garage.toml:ro
+      - garage-meta:/var/lib/garage/meta
+      - garage-data:/var/lib/garage/data
+    ports:
+      - "3900:3900" # S3 API (upload/download dari backend)
+      - "3902:3902" # S3 Web (opsional: akses publik foto via browser)
+
+volumes:
+  garage-meta:
+  garage-data:

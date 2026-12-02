@@ -168,7 +168,7 @@ export const AdminSettingsPage: React.FC = () => {
                         onChange={(e) =>
                           handleDayChange(idx, { jamBuka: e.target.value })
                         }
-                        className="h-10 rounded-lg border border-[#CBD6C8] bg-white px-3 text-sm disabled:bg-[#F5F7F4] disabled:text-[#7E8D83]"
+                        className="h-10 rounded-lg border border-[#CBD6C8] bg-white px-3 text-sm disabled:bg-[#F5F7F4] disabled:text-[#55645A]"
                       />
                     </td>
                     <td className="px-4 py-3">
@@ -180,7 +180,7 @@ export const AdminSettingsPage: React.FC = () => {
                         onChange={(e) =>
                           handleDayChange(idx, { jamTutup: e.target.value })
                         }
-                        className="h-10 rounded-lg border border-[#CBD6C8] bg-white px-3 text-sm disabled:bg-[#F5F7F4] disabled:text-[#7E8D83]"
+                        className="h-10 rounded-lg border border-[#CBD6C8] bg-white px-3 text-sm disabled:bg-[#F5F7F4] disabled:text-[#55645A]"
                       />
                     </td>
                   </tr>

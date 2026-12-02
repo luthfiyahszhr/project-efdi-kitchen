@@ -126,8 +126,8 @@ export const RegisterPage: React.FC = () => {
 
   return (
     <CustomerLayout>
-      <div className="mx-auto max-w-xl px-4 py-8 sm:px-6 lg:py-12">
-        <div className="rounded-2xl border border-[#DCE5DA] bg-white p-6 shadow-sm sm:p-8">
+      <div className="animate-fade-up mx-auto max-w-xl px-4 py-8 sm:px-6 lg:py-12">
+        <div className="rounded-2xl border border-[#E2E8E0] bg-white p-6 shadow-xs sm:p-8">
           <h1 className="font-brand text-2xl font-bold text-[#243128] sm:text-3xl">
             Daftar Akun Pelanggan
           </h1>
@@ -217,7 +217,13 @@ export const RegisterPage: React.FC = () => {
               )}
             </div>
 
-            <Button type="submit" variant="primary" className="w-full" disabled={isSubmitting}>
+            <Button
+              type="submit"
+              variant="primary"
+              loading={isSubmitting}
+              className="w-full"
+              disabled={isSubmitting}
+            >
               {isSubmitting ? 'Memverifikasi dan mendaftar...' : 'Daftar Sekarang'}
             </Button>
           </form>

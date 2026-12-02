@@ -80,7 +80,7 @@ export const OrderStatusPage: React.FC = () => {
 
   return (
     <CustomerLayout>
-      <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 space-y-6">
+      <div className="animate-fade-up mx-auto max-w-5xl px-4 py-8 sm:px-6 space-y-6">
         <Link
           to="/cek-pesanan"
           className="inline-flex items-center gap-2 text-sm font-semibold text-[#245C3D] hover:underline"
@@ -94,7 +94,7 @@ export const OrderStatusPage: React.FC = () => {
             <p className="text-xs font-semibold text-[#55645A]">
               Status Pesanan &amp; Pembayaran
             </p>
-            <h1 className="font-brand text-2xl font-bold text-[#243128] sm:text-3xl">
+            <h1 className="text-2xl font-bold tracking-tight text-[#243128] sm:text-3xl">
               Pesanan {order.kodePesanan}
             </h1>
             <p className="mt-1 text-xs text-[#55645A]">

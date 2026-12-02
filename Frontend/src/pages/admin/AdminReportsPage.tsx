@@ -116,6 +116,7 @@ export const AdminReportsPage: React.FC = () => {
                   <button
                     key={p}
                     type="button"
+                    aria-pressed={periodType === p}
                     onClick={() => setPeriodType(p)}
                     className={`min-h-[36px] rounded-lg px-4 text-xs font-bold cursor-pointer ${
                       periodType === p
@@ -181,7 +182,7 @@ export const AdminReportsPage: React.FC = () => {
           <p className="mt-2 text-2xl font-bold text-[#243128]">
             {reportData.jumlahPesanan}
           </p>
-          <p className="mt-1 text-[11px] text-[#55645A]">
+          <p className="mt-1 text-xs text-[#55645A]">
             Terkait periode terpilih
           </p>
         </div>
@@ -193,7 +194,7 @@ export const AdminReportsPage: React.FC = () => {
           <p className="mt-2 text-2xl font-bold text-[#245C3D]">
             {formatRupiah(reportData.totalPenjualan)}
           </p>
-          <p className="mt-1 text-[11px] text-[#55645A]">
+          <p className="mt-1 text-xs text-[#55645A]">
             Pesanan Selesai berdasar tanggal selesai
           </p>
         </div>
@@ -203,7 +204,7 @@ export const AdminReportsPage: React.FC = () => {
           <p className="mt-2 text-2xl font-bold text-[#137333]">
             {formatRupiah(reportData.totalDiterima)}
           </p>
-          <p className="mt-1 text-[11px] text-[#55645A]">
+          <p className="mt-1 text-xs text-[#55645A]">
             Pembayaran Diterima berdasar tanggal verifikasi
           </p>
         </div>
@@ -213,7 +214,7 @@ export const AdminReportsPage: React.FC = () => {
           <p className="mt-2 text-2xl font-bold text-[#855800]">
             {formatRupiah(reportData.totalPiutang)}
           </p>
-          <p className="mt-1 text-[11px] text-[#55645A]">
+          <p className="mt-1 text-xs text-[#55645A]">
             Saldo pesanan belum lunas &amp; aktif berdasar tanggal acara
           </p>
         </div>
