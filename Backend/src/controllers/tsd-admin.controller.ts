@@ -2,8 +2,9 @@ import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import path from 'path';
 import type { Request, RequestHandler } from 'express';
-import { getPool, sql, withTransaction } from '../config/database';
+import { getPool, sql, queryWithContext, withTransaction } from '../config/database';
 import { AppError } from '../utils/errors';
+import { requestContext } from '../utils/context';
 import { dayjs, nowWIB, SQL_NOW_UTC, toWIB } from '../utils/datetime';
 import { ok } from '../utils/response';
 import * as logService from '../services/log.service';
@@ -16,7 +17,8 @@ import {
   isS3NotFoundError,
   uploadPhoto,
 } from '../services/storage.service';
-import { readPaymentProof } from './tsd-public.controller';
+import * as addonService from '../services/addon.service';
+import { getOrderDetailsWithAddons, readPaymentProof } from './tsd-public.controller';
 
 function endpoint(
   action: (req: Request) => Promise<unknown>,
@@ -66,6 +68,7 @@ async function persistProduct(req: Request, create: boolean) {
     harga_per_porsi,
     aktif,
     komposisi,
+    grup_addon,
   } = req.body;
   const file = req.file;
   let uploadedKey: string | null = null;
@@ -87,9 +90,11 @@ async function persistProduct(req: Request, create: boolean) {
           .input('foto', sql.NVarChar(255), uploadedKey)
           .input('aktif', sql.Bit, aktif)
           .query(`
+            DECLARE @created TABLE (id_produk INT);
             INSERT INTO dbo.produk (nama_paket, jenis_paket, deskripsi, isi_paket, harga_per_porsi, foto_path, aktif)
-            OUTPUT INSERTED.id_produk
-            VALUES (@nama, @jenis, @deskripsi, @isi, @harga, @foto, @aktif)
+            OUTPUT INSERTED.id_produk INTO @created
+            VALUES (@nama, @jenis, @deskripsi, @isi, @harga, @foto, @aktif);
+            SELECT * FROM @created;
           `);
         id = inserted.recordset[0].id_produk;
       } else {
@@ -135,17 +140,11 @@ async function persistProduct(req: Request, create: boolean) {
           `);
       }
 
-      await logService.log({
-        transaction: trx,
-        actorId: req.user!.id,
-        aksi: create ? 'PRODUK_DIBUAT' : 'PRODUK_DIPERBARUI',
-        entitas: 'Produk',
-        entitasId: id,
-        dataBaru: { nama_paket, jenis_paket, aktif },
-        ip: req.ip,
-      });
+      if (grup_addon !== undefined) {
+        await addonService.syncProductAddonGroupsInTrx(trx, id, grup_addon);
+      }
       return { id_produk: id, aktif };
-    });
+    }, { actorId: req.user?.id ?? null, ip: req.ip });
 
     if (uploadedKey && oldImage && oldImage !== uploadedKey) {
       await removeStoredPhoto(oldImage);
@@ -180,17 +179,8 @@ export const setProductActive = endpoint(async (req) => {
       .input('id', sql.Int, id)
       .input('aktif', sql.Bit, aktif)
       .query(`UPDATE dbo.produk SET aktif = @aktif, diubah_pada = ${SQL_NOW_UTC} WHERE id_produk = @id`);
-    await logService.log({
-      transaction: trx,
-      actorId: req.user!.id,
-      aksi: aktif ? 'PRODUK_DIAKTIFKAN' : 'PRODUK_DINONAKTIFKAN',
-      entitas: 'Produk',
-      entitasId: id,
-      dataBaru: { aktif },
-      ip: req.ip,
-    });
     return { id_produk: id, aktif };
-  });
+  }, { actorId: req.user?.id ?? null, ip: req.ip });
 });
 
 export const searchPayments = endpoint(async (req) => {
@@ -308,7 +298,7 @@ export const recordCashPayment = endpoint(async (req) => {
     const inserted = await new sql.Request(trx)
       .input('id', sql.Int, idPesanan)
       .input('jenis', sql.NVarChar(15), jenis)
-      .input('nominal', sql.Decimal(12, 2), nominal)
+      .input('nominal', sql.Decimal(14, 2), nominal)
       .input('before', sql.NVarChar(25), before)
       .input('user', sql.Int, req.user!.id)
       .query(`
@@ -347,7 +337,7 @@ export const recordCashPayment = endpoint(async (req) => {
       ip: req.ip,
     });
     return { id_pembayaran: paymentId, status: 'DITERIMA', status_pembayaran: paymentStatus };
-  });
+  }, { actorId: req.user?.id ?? null, ip: req.ip });
 }, 201);
 
 export const searchOrders = endpoint(async (req) => {
@@ -453,7 +443,7 @@ export const updateOrderStatus = endpoint(async (req) => {
       ip: req.ip,
     });
     return { id_pesanan: id, status_pesanan: nextStatus };
-  });
+  }, { actorId: req.user?.id ?? null, ip: req.ip });
 });
 
 function mapNeeds(rows: Array<Record<string, unknown>>) {
@@ -480,13 +470,20 @@ export const calculateNeeds = endpoint(async (req) => {
       .input('tanggal', sql.Date, date)
       .input('status', sql.NVarChar(20), status)
       .query(`
-        SELECT ii.id_item, ii.nama_item, ii.satuan,
-               SUM(kp.jumlah_per_porsi * dp.jumlah_porsi) AS kebutuhan,
-               ii.stok_saat_ini AS stok
-        FROM dbo.pesanan ps
-        JOIN dbo.detail_pesanan dp ON dp.id_pesanan = ps.id_pesanan
-        JOIN dbo.komposisi_paket kp ON kp.id_produk = dp.id_produk
-        JOIN dbo.item_inventaris ii ON ii.id_item = kp.id_item
+        WITH kebutuhan AS (
+          SELECT dp.id_pesanan, kp.id_item, kp.jumlah_per_porsi * dp.jumlah_porsi AS jumlah
+          FROM dbo.detail_pesanan dp
+          JOIN dbo.komposisi_paket kp ON kp.id_produk = dp.id_produk
+          UNION ALL
+          SELECT dp.id_pesanan, ka.id_item, ka.jumlah_per_porsi * dp.jumlah_porsi
+          FROM dbo.detail_pesanan dp
+          JOIN dbo.detail_pesanan_addon dpa ON dpa.id_detail = dp.id_detail
+          JOIN dbo.komposisi_addon ka ON ka.id_opsi = dpa.id_opsi
+        )
+        SELECT ii.id_item, ii.nama_item, ii.satuan, SUM(k.jumlah) AS kebutuhan, ii.stok_saat_ini AS stok
+        FROM kebutuhan k
+        JOIN dbo.pesanan ps ON ps.id_pesanan = k.id_pesanan
+        JOIN dbo.item_inventaris ii ON ii.id_item = k.id_item
         WHERE ps.tanggal_acara = @tanggal AND ps.status_pesanan = @status
         GROUP BY ii.id_item, ii.nama_item, ii.satuan, ii.stok_saat_ini
         ORDER BY ii.nama_item
@@ -577,7 +574,7 @@ export const createInventoryItem = endpoint(async (req) => {
       ip: req.ip,
     });
     return { id_item: id, stok_saat_ini: stock.toFixed(3) };
-  });
+  }, { actorId: req.user?.id ?? null, ip: req.ip });
 }, 201);
 
 export const mutateInventory = endpoint(async (req) => {
@@ -621,7 +618,7 @@ export const mutateInventory = endpoint(async (req) => {
         .query(`
           INSERT INTO dbo.mutasi_stok (id_item, jenis, jumlah, stok_sebelum, stok_sesudah, keterangan, id_pengguna)
           VALUES (@id, @type, @quantity, @before, @after, @note, @user);
-          UPDATE dbo.item_inventaris SET stok_saat_ini = @after WHERE id_item = @id;
+          UPDATE dbo.item_inventaris SET stok_saat_ini = @after, diubah_pada = SYSUTCDATETIME() WHERE id_item = @id;
         `);
       await logService.log({
         transaction: trx,
@@ -635,7 +632,7 @@ export const mutateInventory = endpoint(async (req) => {
       });
     }
     return { id_item: id, stok_saat_ini: after.toFixed(3) };
-  });
+  }, { actorId: req.user?.id ?? null, ip: req.ip });
 });
 
 export const setMinimumStock = endpoint(async (req) => {
@@ -650,7 +647,7 @@ export const setMinimumStock = endpoint(async (req) => {
     await new sql.Request(trx)
       .input('id', sql.Int, id)
       .input('minimum', sql.Decimal(12, 3), minimum)
-      .query(`UPDATE dbo.item_inventaris SET batas_minimum = @minimum WHERE id_item = @id`);
+      .query(`UPDATE dbo.item_inventaris SET batas_minimum = @minimum, diubah_pada = SYSUTCDATETIME() WHERE id_item = @id`);
     await logService.log({
       transaction: trx,
       actorId: req.user!.id,
@@ -666,20 +663,21 @@ export const setMinimumStock = endpoint(async (req) => {
       batas_minimum: minimum === null ? null : minimum.toFixed(3),
       info: minimum === null || Number(item.stok_saat_ini) <= minimum ? 'ERR-STK-05' : null,
     };
-  });
+  }, { actorId: req.user?.id ?? null, ip: req.ip });
 });
 
 export const saveOperationalSettings = endpoint(async (req) => {
-  const { mode_pemesanan, jadwal } = req.body;
+  const { mode_pemesanan, jadwal, persen_dp } = req.body;
   return withTransaction(async (trx) => {
     await new sql.Request(trx)
       .input('mode', sql.NVarChar(20), mode_pemesanan)
+      .input('persenDp', sql.TinyInt, persen_dp ?? null)
       .input('user', sql.Int, req.user!.id)
       .query(`
         IF EXISTS (SELECT 1 FROM dbo.pengaturan_pemesanan WHERE id = 1)
-          UPDATE dbo.pengaturan_pemesanan SET mode = @mode, diubah_oleh = @user, diubah_pada = ${SQL_NOW_UTC} WHERE id = 1;
+          UPDATE dbo.pengaturan_pemesanan SET mode = @mode, persen_dp = COALESCE(@persenDp, persen_dp), diubah_oleh = @user, diubah_pada = ${SQL_NOW_UTC} WHERE id = 1;
         ELSE
-          INSERT INTO dbo.pengaturan_pemesanan (id, mode, diubah_oleh) VALUES (1, @mode, @user);
+          INSERT INTO dbo.pengaturan_pemesanan (id, mode, persen_dp, diubah_oleh) VALUES (1, @mode, COALESCE(@persenDp, 50), @user);
       `);
     for (const day of jadwal as Array<{ hari: string; aktif: boolean; jam_buka: string | null; jam_tutup: string | null }>) {
       await new sql.Request(trx)
@@ -705,12 +703,13 @@ export const saveOperationalSettings = endpoint(async (req) => {
       aksi: 'PENGATURAN_OPERASIONAL_DIUBAH',
       entitas: 'PengaturanPemesanan',
       entitasId: 1,
-      dataBaru: { mode_pemesanan, jadwal },
+      dataBaru: { mode_pemesanan, jadwal, persen_dp },
       ip: req.ip,
     });
-    const status = operationalStatusInTransaction(mode_pemesanan, jadwal);
-    return { mode_pemesanan, status };
-  });
+    const status = await operationalStatusInTransaction(mode_pemesanan, jadwal);
+    const settings = await new sql.Request(trx).query(`SELECT persen_dp FROM dbo.pengaturan_pemesanan WHERE id = 1`);
+    return { mode_pemesanan, status, persen_dp: Number(settings.recordset[0].persen_dp) };
+  }, { actorId: req.user?.id ?? null, ip: req.ip });
 });
 
 async function operationalStatusInTransaction(
@@ -733,7 +732,7 @@ async function operationalStatusInTransaction(
 export const operationalDetail = endpoint(async () => {
   const pool = await getPool();
   const [settings, schedule] = await Promise.all([
-    pool.request().query(`SELECT mode FROM dbo.pengaturan_pemesanan WHERE id = 1`),
+    pool.request().query(`SELECT mode, persen_dp FROM dbo.pengaturan_pemesanan WHERE id = 1`),
     pool.request().query(`
       SELECT hari, jam_buka, jam_tutup, aktif FROM dbo.jadwal_operasional
       WHERE id_pengaturan = 1 ORDER BY CASE hari WHEN 'Senin' THEN 1 WHEN 'Selasa' THEN 2
@@ -743,6 +742,7 @@ export const operationalDetail = endpoint(async () => {
   if (!settings.recordset[0] || schedule.recordset.length !== 7) throw new AppError('ERR-OPS-02', 503);
   return {
     mode_pemesanan: settings.recordset[0].mode,
+    persen_dp: Number(settings.recordset[0].persen_dp),
     jadwal: schedule.recordset.map((day) => ({
       hari: day.hari,
       aktif: day.aktif,
@@ -808,7 +808,7 @@ export const searchCustomers = endpoint(async (req) => {
   const { page, page_size: pageSize } = req.body;
   const keyword = `%${req.body.kata_kunci}%`;
   const count = await pool.request()
-    .input('keyword', sql.NVarChar(100), keyword)
+    .input('keyword', sql.NVarChar(152), keyword)
     .query(`
       SELECT COUNT(*) AS total
       FROM dbo.pengguna
@@ -819,7 +819,7 @@ export const searchCustomers = endpoint(async (req) => {
   if (offset === undefined) return paginated([], page, pageSize, total);
 
   const result = await pool.request()
-    .input('keyword', sql.NVarChar(100), keyword)
+    .input('keyword', sql.NVarChar(152), keyword)
     .input('offset', sql.Int, offset)
     .input('pageSize', sql.Int, pageSize)
     .query(`
@@ -840,7 +840,7 @@ export const resetCustomerPassword: RequestHandler = async (req, res, next) => {
     const result = await withTransaction(async (trx) => {
       const customer = await new sql.Request(trx)
         .input('id', sql.Int, id)
-        .input('email', sql.NVarChar(100), String(req.body.email_customer).toLowerCase())
+        .input('email', sql.NVarChar(150), String(req.body.email_customer).toLowerCase())
         .query(`
           SELECT id_pengguna FROM dbo.pengguna WITH (UPDLOCK, ROWLOCK)
           WHERE id_pengguna = @id AND LOWER(email) = @email AND role = 'Customer' AND aktif = 1
@@ -863,10 +863,113 @@ export const resetCustomerPassword: RequestHandler = async (req, res, next) => {
         ip: req.ip,
       });
       return { id_pengguna: id };
-    });
+    }, { actorId: req.user?.id ?? null, ip: req.ip });
     res.setHeader('Cache-Control', 'no-store');
     return ok(res, { ...result, password_sementara: temporaryPassword });
   } catch (error) {
     next(error);
   }
 };
+
+// Add-on writes share the product audit context and database triggers.
+export const searchAddonGroups = endpoint((req) => addonService.listAddonGroups(req.body));
+export const createAddonGroup = endpoint((req) => addonService.createAddonGroup(req.body, requestContext(req)), 201);
+export const updateAddonGroup = endpoint((req) => addonService.updateAddonGroup(Number(req.params.id_grup_addon), req.body, requestContext(req)));
+export const searchAddonOptions = endpoint((req) => addonService.listAddonOptions(req.body));
+export const createAddonOption = endpoint((req) => addonService.createAddonOption(req.body, requestContext(req)), 201);
+export const updateAddonOption = endpoint((req) => addonService.updateAddonOption(Number(req.params.id_opsi), req.body, requestContext(req)));
+export const attachAddonGroup = endpoint((req) => addonService.attachProductAddonGroup(
+  Number(req.params.id_produk), req.body.id_grup_addon, req.body.urutan, requestContext(req),
+));
+export const detachAddonGroup = endpoint((req) => addonService.detachProductAddonGroup(
+  Number(req.params.id_produk), req.body.id_grup_addon, requestContext(req),
+));
+
+export const orderDetail = endpoint(async (req) => {
+  const pool = await getPool();
+  const id = Number(req.params.id_pesanan);
+  const order = await pool.request().input('id', sql.Int, id).query(`
+    SELECT p.*, n.nomor_nota, n.nominal_dp, n.sisa_pembayaran AS sisa_nota,
+           dbo.fn_sisa_berjalan(p.id_pesanan) AS sisa_pembayaran
+    FROM dbo.pesanan p LEFT JOIN dbo.nota_digital n ON n.id_pesanan = p.id_pesanan
+    WHERE p.id_pesanan = @id
+  `);
+  const row = order.recordset[0];
+  if (!row) throw new AppError('ERR-ORD-01', 404);
+  return {
+    ...row,
+    tanggal_acara: dayjs.utc(row.tanggal_acara).format('YYYY-MM-DD'),
+    waktu_acara: dayjs.utc(row.waktu_acara).format('HH:mm'),
+    dibuat_pada: toWIB(row.dibuat_pada),
+    total_harga: Number(row.total_harga).toFixed(2),
+    nominal_dp: row.nominal_dp == null ? null : Number(row.nominal_dp).toFixed(2),
+    sisa_nota: row.sisa_nota == null ? null : Number(row.sisa_nota).toFixed(2),
+    sisa_pembayaran: Number(row.sisa_pembayaran).toFixed(2),
+    rincian: await getOrderDetailsWithAddons(pool, id),
+  };
+});
+
+// Date-only filters mean midnight WIB; sampai is exclusive, matching the SP.
+function auditDate(value: string | null): Date | null {
+  if (!value) return null;
+  return new Date(value.length === 10 ? `${value}T00:00:00+07:00` : value);
+}
+
+export const auditLog = endpoint(async (req) => {
+  const { aksi, entitas, dari, sampai, max_baris } = req.body;
+  const result = await queryWithContext(requestContext(req), (request) => request
+    .input('caller', sql.Int, req.user!.id)
+    .input('ip', sql.NVarChar(45), (req.ip || '0.0.0.0').slice(0, 45))
+    .input('aksi', sql.NVarChar(50), aksi)
+    .input('entitas', sql.NVarChar(50), entitas)
+    .input('dari', sql.DateTime2(0), auditDate(dari))
+    .input('sampai', sql.DateTime2(0), auditDate(sampai))
+    .input('max', sql.Int, max_baris), `
+      EXEC dbo.sp_lihat_audit_log @id_pemanggil = @caller, @alamat_ip = @ip,
+        @aksi = @aksi, @entitas = @entitas, @dari = @dari, @sampai = @sampai, @max_baris = @max;
+    `);
+  return result.recordset.map((row) => ({ ...row, waktu: toWIB(row.waktu) }));
+});
+
+const inventoryUsed = `EXISTS (SELECT 1 FROM dbo.komposisi_paket WHERE id_item = @id)
+  OR EXISTS (SELECT 1 FROM dbo.komposisi_addon WHERE id_item = @id)
+  OR EXISTS (SELECT 1 FROM dbo.mutasi_stok WHERE id_item = @id)`;
+
+export const updateInventoryItem = endpoint(async (req) => withTransaction(async (trx) => {
+  const id = Number(req.params.id_item);
+  const { nama_item, tipe, satuan, batas_minimum, aktif } = req.body;
+  const existing = await new sql.Request(trx).input('id', sql.Int, id).query(`
+    SELECT satuan, CASE WHEN ${inventoryUsed} THEN 1 ELSE 0 END AS digunakan
+    FROM dbo.item_inventaris WITH (UPDLOCK, HOLDLOCK) WHERE id_item = @id
+  `);
+  const row = existing.recordset[0];
+  if (!row) throw new AppError('ERR-STK-02', 404);
+  if (row.satuan !== satuan && row.digunakan) {
+    throw new AppError('ERR-STK-04', 409, 'Satuan item yang sudah digunakan tidak dapat diubah');
+  }
+  await new sql.Request(trx).input('id', sql.Int, id)
+    .input('nama', sql.NVarChar(100), nama_item).input('tipe', sql.NVarChar(20), tipe)
+    .input('satuan', sql.NVarChar(10), satuan).input('aktif', sql.Bit, aktif)
+    .input('minimum', sql.Decimal(12, 3), batas_minimum == null ? null : Number(batas_minimum))
+    .query(`UPDATE dbo.item_inventaris SET nama_item = @nama, tipe = @tipe, satuan = @satuan,
+      aktif = @aktif, batas_minimum = @minimum, diubah_pada = SYSUTCDATETIME() WHERE id_item = @id`);
+  await logService.log({ transaction: trx, actorId: req.user!.id, ip: req.ip,
+    aksi: 'ITEM_INVENTARIS_DIUBAH', entitas: 'ItemInventaris', entitasId: id, dataBaru: req.body });
+  return { id_item: id, aktif };
+}, requestContext(req)));
+
+export const deleteInventoryItem = endpoint(async (req) => withTransaction(async (trx) => {
+  const id = Number(req.params.id_item);
+  const existing = await new sql.Request(trx).input('id', sql.Int, id).query(`
+    SELECT id_item, CASE WHEN ${inventoryUsed} THEN 1 ELSE 0 END AS digunakan
+    FROM dbo.item_inventaris WITH (UPDLOCK, HOLDLOCK) WHERE id_item = @id
+  `);
+  if (!existing.recordset[0]) throw new AppError('ERR-STK-02', 404);
+  if (existing.recordset[0].digunakan) {
+    throw new AppError('ERR-STK-04', 409, 'Item sudah digunakan; nonaktifkan melalui aktif = false');
+  }
+  await new sql.Request(trx).input('id', sql.Int, id).query(`DELETE FROM dbo.item_inventaris WHERE id_item = @id`);
+  await logService.log({ transaction: trx, actorId: req.user!.id, ip: req.ip,
+    aksi: 'ITEM_INVENTARIS_DIHAPUS', entitas: 'ItemInventaris', entitasId: id });
+  return { id_item: id, dihapus: true };
+}, requestContext(req)));

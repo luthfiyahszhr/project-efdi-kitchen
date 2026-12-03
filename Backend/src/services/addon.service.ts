@@ -239,9 +239,11 @@ export async function createAddonGroup(
       .input('maks', sql.TinyInt, payload.maks_pilih)
       .input('aktif', sql.Bit, payload.aktif)
       .query(`
+        DECLARE @created TABLE (id_grup_addon INT);
         INSERT INTO dbo.grup_addon (nama_grup, min_pilih, maks_pilih, aktif)
-        OUTPUT INSERTED.id_grup_addon
-        VALUES (@nama, @min, @maks, @aktif)
+        OUTPUT INSERTED.id_grup_addon INTO @created
+        VALUES (@nama, @min, @maks, @aktif);
+        SELECT * FROM @created;
       `);
     return {
       id_grup_addon: inserted.recordset[0].id_grup_addon as number,
@@ -408,9 +410,11 @@ export async function createAddonOption(
       .input('urutan', sql.TinyInt, payload.urutan)
       .input('aktif', sql.Bit, payload.aktif)
       .query(`
+        DECLARE @created TABLE (id_opsi INT);
         INSERT INTO dbo.opsi_addon (id_grup_addon, nama_opsi, harga_tambahan, is_default, urutan, aktif)
-        OUTPUT INSERTED.id_opsi
-        VALUES (@idGrup, @nama, @harga, @isDefault, @urutan, @aktif)
+        OUTPUT INSERTED.id_opsi INTO @created
+        VALUES (@idGrup, @nama, @harga, @isDefault, @urutan, @aktif);
+        SELECT * FROM @created;
       `);
     const idOpsi = inserted.recordset[0].id_opsi as number;
 
@@ -499,6 +503,8 @@ export async function syncProductAddonGroupsInTrx(
   idProduk: number,
   groups: Array<{ id_grup_addon: number; urutan: number }>,
 ) {
+  await new sql.Request(trx).input('idProduk', sql.Int, idProduk)
+    .query(`SELECT id_produk FROM dbo.produk WITH (UPDLOCK, HOLDLOCK) WHERE id_produk = @idProduk`);
   for (const g of groups) {
     const exists = await new sql.Request(trx)
       .input('idGrup', sql.Int, g.id_grup_addon)
@@ -560,19 +566,14 @@ export async function attachProductAddonGroup(
   context: TransactionContext,
 ) {
   return withTransaction(async (trx) => {
-    const [prodRes, grpRes, existingRes] = await Promise.all([
-      new sql.Request(trx).input('idProduk', sql.Int, idProduk)
-        .query(`SELECT id_produk FROM dbo.produk WHERE id_produk = @idProduk`),
-      new sql.Request(trx).input('idGrup', sql.Int, idGrupAddon)
-        .query(`SELECT id_grup_addon FROM dbo.grup_addon WHERE id_grup_addon = @idGrup`),
-      new sql.Request(trx)
-        .input('idProduk', sql.Int, idProduk)
-        .input('idGrup', sql.Int, idGrupAddon)
-        .query(`
-          SELECT urutan FROM dbo.produk_grup_addon WITH (UPDLOCK, HOLDLOCK)
-          WHERE id_produk = @idProduk AND id_grup_addon = @idGrup
-        `),
-    ]);
+    const prodRes = await new sql.Request(trx).input('idProduk', sql.Int, idProduk)
+      .query(`SELECT id_produk FROM dbo.produk WITH (UPDLOCK, HOLDLOCK) WHERE id_produk = @idProduk`);
+    const grpRes = await new sql.Request(trx).input('idGrup', sql.Int, idGrupAddon)
+      .query(`SELECT id_grup_addon FROM dbo.grup_addon WHERE id_grup_addon = @idGrup`);
+    const existingRes = await new sql.Request(trx)
+      .input('idProduk', sql.Int, idProduk).input('idGrup', sql.Int, idGrupAddon)
+      .query(`SELECT urutan FROM dbo.produk_grup_addon WITH (UPDLOCK, HOLDLOCK)
+        WHERE id_produk = @idProduk AND id_grup_addon = @idGrup`);
 
     if (!prodRes.recordset[0]) throw new AppError('ERR-CAT-01', 404);
     if (!grpRes.recordset[0]) throw new AppError('ERR-VAL-06', 404, 'Grup add-on tidak ditemukan');
@@ -610,7 +611,7 @@ export async function detachProductAddonGroup(
   return withTransaction(async (trx) => {
     const prodRes = await new sql.Request(trx)
       .input('idProduk', sql.Int, idProduk)
-      .query(`SELECT id_produk FROM dbo.produk WHERE id_produk = @idProduk`);
+      .query(`SELECT id_produk FROM dbo.produk WITH (UPDLOCK, HOLDLOCK) WHERE id_produk = @idProduk`);
     if (!prodRes.recordset[0]) throw new AppError('ERR-CAT-01', 404);
 
     const del = await new sql.Request(trx)

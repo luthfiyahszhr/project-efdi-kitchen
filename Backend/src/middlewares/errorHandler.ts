@@ -71,12 +71,13 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, next) => {
     return fail(res, 'ERR-SYS-02', 500);
   }
 
-  const sqlNumber: number | undefined =
-    err?.number ?? err?.originalError?.info?.number ?? err?.precedingErrors?.[0]?.number;
+  const sqlErrors = [err, err?.originalError?.info, ...(err?.precedingErrors ?? [])];
+  const custom = sqlErrors.find((candidate) => resolveSqlCustomError(Number(candidate?.number)));
+  const sqlNumber: number | undefined = custom?.number ?? sqlErrors.find((candidate) => candidate?.number)?.number;
   if (sqlNumber !== undefined) {
     const mapped = resolveSqlCustomError(sqlNumber);
     if (mapped) {
-      return fail(res, mapped.code, mapped.status, err.message);
+      return fail(res, mapped.code, mapped.status, custom?.message ?? err.message);
     }
     if (sqlNumber === 2627 || sqlNumber === 2601) {
       console.error('[SQL duplicate]', err.message);

@@ -106,7 +106,7 @@ async function loadProductConfigs(trx: sql.Transaction, productIds: number[]): P
            o.id_opsi, o.nama_opsi, o.harga_tambahan, o.is_default
     FROM dbo.produk_grup_addon pg
     JOIN dbo.grup_addon g ON g.id_grup_addon = pg.id_grup_addon AND g.aktif = 1
-    JOIN dbo.opsi_addon o ON o.id_grup_addon = g.id_grup_addon AND o.aktif = 1
+    LEFT JOIN dbo.opsi_addon o ON o.id_grup_addon = g.id_grup_addon AND o.aktif = 1
     WHERE pg.id_produk IN (${addonPlaceholders.join(', ')})
     ORDER BY pg.id_produk, pg.urutan, g.id_grup_addon, o.urutan, o.id_opsi
   `);
@@ -124,6 +124,7 @@ async function loadProductConfigs(trx: sql.Transaction, productIds: number[]): P
       };
       product.groups.set(row.id_grup_addon, group);
     }
+    if (row.id_opsi == null) continue;
     const option: AddonOptionRow = {
       id_opsi: row.id_opsi,
       id_grup_addon: row.id_grup_addon,
@@ -248,8 +249,8 @@ export async function create({ user, payload, ip }: { user: AuthUser; payload: C
     const setting = await new sql.Request(trx)
       .query(`SELECT persen_dp FROM dbo.pengaturan_pemesanan WHERE id = 1`);
     const persenDp = BigInt(Number(setting.recordset[0]?.persen_dp ?? 50));
-    let dpSen = ((totalSen * persenDp + 9999n) / 10000n) * 100n;
-    if (dpSen > totalSen) dpSen = totalSen;
+    const dpSen = ((totalSen * persenDp + 9999n) / 10000n) * 100n;
+    if (dpSen > totalSen) throw new AppError('ERR-VAL-03', 422, 'Total pecahan Rupiah tidak dapat memenuhi DP bulat sesuai pengaturan');
     const total = senToNumber(totalSen);
     const nominalDp = senToNumber(dpSen);
     const sisaNota = senToNumber(totalSen - dpSen);
