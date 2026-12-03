@@ -4,11 +4,12 @@
  * Berguna untuk akun seed (owner/admin1/dll.) yang password_hash-nya masih placeholder.
  */
 import bcrypt from 'bcryptjs';
-import { getPool, closePool, sql } from '../config/database';
+import { z } from 'zod';
+import { withTransaction, closePool, sql } from '../config/database';
 
 async function main() {
   const [email, password] = process.argv.slice(2);
-  if (!email || !password) {
+  if (!z.string().trim().email().max(150).safeParse(email).success || !password) {
     console.error('Pemakaian: npx tsx src/scripts/set-password.ts <email> <password-baru>');
     process.exit(1);
   }
@@ -17,16 +18,16 @@ async function main() {
     process.exit(1);
   }
 
-  const hash = await bcrypt.hash(password, 10);
-  const pool = await getPool();
-  const r = await pool.request()
-    .input('email', sql.NVarChar(100), email)
+  const hash = await bcrypt.hash(password, 12);
+  const normalizedEmail = email.trim().toLowerCase();
+  const r = await withTransaction(async (trx) => new sql.Request(trx)
+    .input('email', sql.NVarChar(150), normalizedEmail)
     .input('hash', sql.NVarChar(255), hash)
     .query(`
       UPDATE dbo.pengguna
       SET password_hash = @hash, jumlah_gagal = 0, terkunci_sampai = NULL
-      WHERE email = @email
-    `);
+      WHERE LOWER(email) = @email
+    `), { actorId: null, ip: null });
 
   if (r.rowsAffected[0] === 0) {
     console.error(`Pengguna dengan email ${email} tidak ditemukan.`);

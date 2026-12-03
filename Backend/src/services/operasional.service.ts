@@ -8,6 +8,7 @@ const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 
 export interface StatusOperasional {
   status: 'BUKA' | 'TUTUP';
+  persen_dp: number;
   mode_pemesanan: string | null;
   jam_buka_berikutnya: string | null;
   tanpa_jadwal: boolean;
@@ -30,8 +31,9 @@ export async function cekStatus(): Promise<StatusOperasional> {
   const pool = await getPool();
   const now = nowWIB();
 
-  const cfg = await pool.request().query(`SELECT mode FROM dbo.pengaturan_pemesanan WHERE id = 1`);
+  const cfg = await pool.request().query(`SELECT mode, persen_dp FROM dbo.pengaturan_pemesanan WHERE id = 1`);
   const mode: string | undefined = cfg.recordset[0]?.mode;
+  const persenDp = Number(cfg.recordset[0]?.persen_dp ?? 50);
 
   if (!mode) {
     try {
@@ -42,10 +44,10 @@ export async function cekStatus(): Promise<StatusOperasional> {
     throw new AppError('ERR-OPS-02', 503, 'Pemesanan belum dibuka');
   }
   if (mode === 'DIBUKA_MANUAL') {
-    return { status: 'BUKA', mode_pemesanan: mode, jam_buka_berikutnya: null, tanpa_jadwal: false };
+    return { status: 'BUKA', persen_dp: persenDp, mode_pemesanan: mode, jam_buka_berikutnya: null, tanpa_jadwal: false };
   }
   if (mode === 'DITUTUP_MANUAL') {
-    return { status: 'TUTUP', mode_pemesanan: mode, jam_buka_berikutnya: null, tanpa_jadwal: true };
+    return { status: 'TUTUP', persen_dp: persenDp, mode_pemesanan: mode, jam_buka_berikutnya: null, tanpa_jadwal: true };
   }
 
   // OTOMATIS
@@ -68,7 +70,7 @@ export async function cekStatus(): Promise<StatusOperasional> {
   const nowMin = now.hour() * 60 + now.minute();
   const hariIni = jadwal.get(HARI[now.day()]);
   if (hariIni && nowMin >= hariIni.buka && nowMin < hariIni.tutup) {
-    return { status: 'BUKA', mode_pemesanan: mode, jam_buka_berikutnya: null, tanpa_jadwal: false };
+    return { status: 'BUKA', persen_dp: persenDp, mode_pemesanan: mode, jam_buka_berikutnya: null, tanpa_jadwal: false };
   }
 
   // Cari jam buka terdekat (hari ini jika belum buka, atau sampai 7 hari ke depan)
@@ -84,6 +86,7 @@ export async function cekStatus(): Promise<StatusOperasional> {
 
   return {
     status: 'TUTUP',
+    persen_dp: persenDp,
     mode_pemesanan: mode,
     jam_buka_berikutnya: next,
     tanpa_jadwal: next === null,

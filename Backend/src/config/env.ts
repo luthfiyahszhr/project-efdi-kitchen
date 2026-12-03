@@ -1,6 +1,11 @@
+import path from 'path';
 import dotenv from 'dotenv';
 
-dotenv.config({ quiet: true });
+dotenv.config({
+  path: path.resolve(__dirname, '../../.env'),
+  override: true,
+  quiet: true,
+});
 
 const nodeEnv = process.env.NODE_ENV || 'development';
 
@@ -30,5 +35,12 @@ export const env = {
   upload: {
     dir: process.env.UPLOAD_DIR || 'src/uploads',
     maxSize: parseInt(process.env.MAX_FILE_SIZE || '5242880', 10),
+  },
+  s3: {
+    endpoint: required('S3_ENDPOINT'),
+    region: process.env.S3_REGION || 'garage',
+    bucket: required('S3_BUCKET'),
+    accessKeyId: required('S3_ACCESS_KEY_ID'),
+    secretAccessKey: required('S3_SECRET_ACCESS_KEY'),
   },
 };

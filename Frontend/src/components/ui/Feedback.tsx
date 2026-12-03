@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useId, useRef } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -44,7 +44,7 @@ export const ToastContainer: React.FC = () => {
           <div
             key={t.id}
             role="status"
-            className={`flex items-start gap-3 rounded-xl border p-4 shadow-md ${s.wrap}`}
+            className={`animate-fade-up flex items-start gap-3 rounded-xl border p-4 shadow-lg backdrop-blur-xs ${s.wrap}`}
           >
             {s.icon}
             <div className="min-w-0 flex-1">
@@ -83,34 +83,91 @@ export const Modal: React.FC<ModalProps> = ({
   children,
   maxWidthClass = 'max-w-lg',
 }) => {
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
   useEffect(() => {
     if (!open) return;
+    const previousActive = document.activeElement as HTMLElement | null;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const focusTimer = window.setTimeout(() => {
+      const container = dialogRef.current;
+      if (!container) return;
+      const focusable = container.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      );
+      if (focusable.length > 0) {
+        focusable[0].focus();
+      } else {
+        container.focus();
+      }
+    }, 10);
+
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+      if (e.key === 'Tab' && dialogRef.current) {
+        const focusable = dialogRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prevOverflow;
+      previousActive?.focus?.();
+    };
+  }, [open]);
 
   if (!open) return null;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#18221B]/40 p-4 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
-      aria-label={title}
+      aria-labelledby={titleId}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div
-        className={`w-full ${maxWidthClass} max-h-[90vh] overflow-y-auto rounded-2xl border border-[#DCE5DA] bg-white p-6 shadow-xl`}
+        ref={dialogRef}
+        tabIndex={-1}
+        data-lenis-prevent
+        className={`w-full ${maxWidthClass} max-h-[90vh] overflow-y-auto rounded-2xl border border-[#DFDBD0] bg-white p-6 shadow-xl outline-none`}
       >
-        <div className="flex items-center justify-between gap-4 border-b border-[#EEF2EC] pb-4">
-          <h2 className="text-lg font-bold text-[#243128]">{title}</h2>
+        <div className="flex items-center justify-between gap-4 border-b border-[#EFECE4] pb-4">
+          <h2 id={titleId} className="font-brand text-xl font-semibold leading-snug text-[#1D2820]">
+            {title}
+          </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Tutup dialog"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[#55645A] hover:bg-[#F5F7F4] cursor-pointer"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[#525E54] hover:bg-[#F4F2EC] cursor-pointer"
           >
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
@@ -166,13 +223,13 @@ export const EmptyState: React.FC<{
   action?: React.ReactNode;
   icon?: React.ReactNode;
 }> = ({ title, description, action, icon }) => (
-  <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#CBD6C8] bg-[#F5F7F4]/60 px-6 py-12 text-center">
-    <div className="mb-3 inline-flex h-12 w-12 items-center justify-center rounded-full bg-[#EEF5EC] text-[#245C3D]">
+  <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#CFC9BC] bg-[#F4F2EC]/65 px-6 py-12 text-center">
+    <div className="mb-3 inline-flex h-12 w-12 items-center justify-center rounded-full bg-[#EBF3EA] text-[#205236]">
       {icon ?? <SearchX className="h-6 w-6" aria-hidden="true" />}
     </div>
-    <h3 className="text-base font-bold text-[#243128]">{title}</h3>
+    <h3 className="font-brand text-lg font-semibold text-[#1D2820]">{title}</h3>
     {description && (
-      <p className="mt-1.5 max-w-md text-sm text-[#55645A]">{description}</p>
+      <p className="mt-1.5 max-w-md text-sm leading-relaxed text-[#525E54]">{description}</p>
     )}
     {action && <div className="mt-5">{action}</div>}
   </div>
@@ -199,25 +256,25 @@ export const ErrorState: React.FC<{
 );
 
 export const SkeletonCard: React.FC = () => (
-  <div className="animate-pulse overflow-hidden rounded-2xl border border-[#DCE5DA] bg-white">
-    <div className="aspect-[4/3] w-full bg-[#E5ECE3]" />
+  <div className="animate-pulse overflow-hidden rounded-2xl border border-[#DFDBD0] bg-white">
+    <div className="aspect-[4/3] w-full bg-[#EFECE4]" />
     <div className="space-y-3 p-5">
-      <div className="h-5 w-2/3 rounded bg-[#E5ECE3]" />
-      <div className="h-4 w-full rounded bg-[#EEF3EC]" />
-      <div className="h-4 w-4/5 rounded bg-[#EEF3EC]" />
+      <div className="h-5 w-2/3 rounded bg-[#EFECE4]" />
+      <div className="h-4 w-full rounded bg-[#F4F2EC]" />
+      <div className="h-4 w-4/5 rounded bg-[#F4F2EC]" />
       <div className="pt-2 flex justify-between items-center">
-        <div className="h-6 w-24 rounded bg-[#E5ECE3]" />
-        <div className="h-10 w-24 rounded-lg bg-[#E5ECE3]" />
+        <div className="h-6 w-24 rounded bg-[#EFECE4]" />
+        <div className="h-10 w-24 rounded-lg bg-[#EFECE4]" />
       </div>
     </div>
   </div>
 );
 
 export const SkeletonTable: React.FC<{ rows?: number }> = ({ rows = 4 }) => (
-  <div className="animate-pulse space-y-3 rounded-2xl border border-[#DCE5DA] bg-white p-5">
-    <div className="h-8 w-full rounded bg-[#EEF3EC]" />
+  <div className="animate-pulse space-y-3 rounded-2xl border border-[#DFDBD0] bg-white p-5">
+    <div className="h-8 w-full rounded bg-[#F4F2EC]" />
     {Array.from({ length: rows }).map((_, i) => (
-      <div key={i} className="h-12 w-full rounded bg-[#F5F7F4]" />
+      <div key={i} className="h-12 w-full rounded bg-[#FBF9F5]" />
     ))}
   </div>
 );

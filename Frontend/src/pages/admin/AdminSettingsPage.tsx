@@ -1,16 +1,19 @@
 import React, { useMemo, useState } from 'react';
-import { AlertCircle, Save } from 'lucide-react';
+import { AlertCircle, Percent, Save } from 'lucide-react';
 import { AdminLayout } from '../../components/layout/AdminLayout';
 import { StoreStatusBanner } from '../../components/ui/Badges';
-import { Button } from '../../components/ui/FormControls';
+import { Button, Input } from '../../components/ui/FormControls';
 import { useApp } from '../../context/AppContext';
 import type { DaySchedule, OperationalMode } from '../../types/domain';
 import { computeEffectiveStoreStatus } from '../../utils/format';
 
 export const AdminSettingsPage: React.FC = () => {
-  const { operationalSettings, saveOperationalSettings } = useApp();
+  const { persenDp, operationalSettings, saveOperationalSettings } = useApp();
 
   const [mode, setMode] = useState<OperationalMode>(operationalSettings.mode);
+  const [persenDpStr, setPersenDpStr] = useState<string>(() =>
+    String(operationalSettings.persenDp ?? persenDp)
+  );
   const [jadwal, setJadwal] = useState<DaySchedule[]>(() =>
     operationalSettings.jadwal.map((j) => ({ ...j }))
   );
@@ -33,7 +36,18 @@ export const AdminSettingsPage: React.FC = () => {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
-    const res = await saveOperationalSettings({ mode, jadwal });
+
+    const parsedPersenDp = Number(persenDpStr);
+    if (!Number.isInteger(parsedPersenDp) || parsedPersenDp < 1 || parsedPersenDp > 100) {
+      setErrorMsg('Persentase DP minimum harus berupa bilangan bulat antara 1% hingga 100%.');
+      return;
+    }
+
+    const res = await saveOperationalSettings({
+      mode,
+      persenDp: parsedPersenDp,
+      jadwal,
+    });
     if (!res.ok) {
       setErrorMsg(res.error || 'Gagal menyimpan pengaturan.');
     }
@@ -42,7 +56,7 @@ export const AdminSettingsPage: React.FC = () => {
   return (
     <AdminLayout
       title="Pengaturan Operasional"
-      subtitle="Atur mode pemesanan (Otomatis, Dibuka Manual, Ditutup Manual) dan jadwal operasional Senin–Minggu (WIB)."
+      subtitle="Atur mode pemesanan, persentase DP minimum pesanan baru, dan jadwal operasional Senin–Minggu (WIB)."
     >
       {/* Live Effective Status Preview */}
       <section className="space-y-2">
@@ -98,15 +112,62 @@ export const AdminSettingsPage: React.FC = () => {
                   onClick={() => setMode(opt.val)}
                   className={`rounded-xl border p-4 text-left transition-colors cursor-pointer ${
                     selected
-                      ? 'border-[#245C3D] bg-[#EEF5EC]'
-                      : 'border-[#DCE5DA] bg-white hover:bg-[#F5F7F4]'
+                      ? 'border-[#205236] bg-[#EBF3EA]'
+                      : 'border-[#DFDBD0] bg-white hover:bg-[#FBF9F5]'
                   }`}
                 >
-                  <p className="text-sm font-bold text-[#243128]">{opt.val}</p>
-                  <p className="mt-1 text-xs text-[#55645A]">{opt.desc}</p>
+                  <p className="text-sm font-bold text-[#1D2820]">{opt.val}</p>
+                  <p className="mt-1 text-xs text-[#525E54]">{opt.desc}</p>
                 </button>
               );
             })}
+          </div>
+        </section>
+
+        {/* Persentase DP Minimum (persen_dp pada dbo.pengaturan_pemesanan) */}
+        <section className="card-editorial rounded-2xl p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="inline-flex items-center gap-1.5 text-base font-bold text-[#1D2820]">
+                <Percent className="h-4 w-4 text-[#205236]" aria-hidden="true" />
+                Ketentuan DP Minimum Pesanan Baru
+              </h2>
+              <p className="mt-0.5 text-xs text-[#525E54]">
+                Berlaku untuk perhitungan nominal DP pada pesanan baru. Pesanan yang sudah dibuat tetap memakai snapshot nominal DP pada nota masing-masing.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {[30, 50, 75, 100].map((pct) => (
+                <button
+                  key={pct}
+                  type="button"
+                  onClick={() => setPersenDpStr(String(pct))}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold tabular-nums transition-colors cursor-pointer ${
+                    Number(persenDpStr) === pct
+                      ? 'bg-[#205236] text-white'
+                      : 'border border-[#DFDBD0] bg-[#FBF9F5] text-[#1D2820] hover:bg-[#EBF3EA]'
+                  }`}
+                >
+                  {pct}%
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="max-w-xs">
+            <Input
+              id="ops-persen-dp"
+              label="Persentase DP Minimum (%)"
+              type="number"
+              min={1}
+              max={100}
+              step={1}
+              required
+              value={persenDpStr}
+              onChange={(e) => setPersenDpStr(e.target.value)}
+              className="tabular-nums"
+              helper="Rentang valid 1% – 100% (standar katering: 50%)."
+            />
           </div>
         </section>
 
@@ -168,7 +229,7 @@ export const AdminSettingsPage: React.FC = () => {
                         onChange={(e) =>
                           handleDayChange(idx, { jamBuka: e.target.value })
                         }
-                        className="h-10 rounded-lg border border-[#CBD6C8] bg-white px-3 text-sm disabled:bg-[#F5F7F4] disabled:text-[#7E8D83]"
+                        className="h-10 rounded-lg border border-[#CBD6C8] bg-white px-3 text-sm disabled:bg-[#F5F7F4] disabled:text-[#55645A]"
                       />
                     </td>
                     <td className="px-4 py-3">
@@ -180,7 +241,7 @@ export const AdminSettingsPage: React.FC = () => {
                         onChange={(e) =>
                           handleDayChange(idx, { jamTutup: e.target.value })
                         }
-                        className="h-10 rounded-lg border border-[#CBD6C8] bg-white px-3 text-sm disabled:bg-[#F5F7F4] disabled:text-[#7E8D83]"
+                        className="h-10 rounded-lg border border-[#CBD6C8] bg-white px-3 text-sm disabled:bg-[#F5F7F4] disabled:text-[#55645A]"
                       />
                     </td>
                   </tr>

@@ -13,7 +13,7 @@ import {
   OrderStatusBadge,
   PaymentStatusBadge,
 } from '../../components/ui/Badges';
-import { OrderTimeline } from '../../components/ui/DataDisplay';
+import { OrderTimeline, Pagination } from '../../components/ui/DataDisplay';
 import { EmptyState, Modal } from '../../components/ui/Feedback';
 import {
   Button,
@@ -44,6 +44,7 @@ export const AdminOrdersPage: React.FC = () => {
     payments,
     getVerifiedPaidAmount,
     getRemainingBalance,
+    fetchAdminOrderDetail,
     advanceOrderStatus,
     cancelOrderByAdmin,
     downloadNota,
@@ -56,6 +57,8 @@ export const AdminOrdersPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<'Semua' | OrderStatus>(
     'Semua'
   );
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(5);
 
   const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
   const [shortages, setShortages] = useState<StockShortage[]>([]);
@@ -77,6 +80,14 @@ export const AdminOrdersPage: React.FC = () => {
     });
   }, [orders, showAllDates, dateFilter, statusFilter]);
 
+  const totalPages = Math.max(1, Math.ceil(filteredOrders.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paginatedOrders = useMemo(
+    () =>
+      filteredOrders.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [filteredOrders, safePage, pageSize]
+  );
+
   const selectedOrder: Order | undefined = useMemo(
     () => orders.find((o) => o.id === selectedOrderId),
     [orders, selectedOrderId]
@@ -86,6 +97,7 @@ export const AdminOrdersPage: React.FC = () => {
     setSelectedOrderId(order.id);
     setShortages([]);
     setStatusError('');
+    void fetchAdminOrderDetail(order.id);
   };
 
   const handleAdvance = async (orderId: number) => {
@@ -152,7 +164,10 @@ export const AdminOrdersPage: React.FC = () => {
               label="Tanggal Acara"
               value={dateFilter}
               disabled={showAllDates}
-              onChange={(e) => setDateFilter(e.target.value)}
+              onChange={(e) => {
+                setDateFilter(e.target.value);
+                setPage(1);
+              }}
             />
           </div>
           <div className="sm:col-span-4">
@@ -160,9 +175,10 @@ export const AdminOrdersPage: React.FC = () => {
               id="filter-status-pesanan"
               label="Status Pesanan"
               value={statusFilter}
-              onChange={(e) =>
-                setStatusFilter(e.target.value as 'Semua' | OrderStatus)
-              }
+              onChange={(e) => {
+                setStatusFilter(e.target.value as 'Semua' | OrderStatus);
+                setPage(1);
+              }}
             >
               <option value="Semua">Semua Status</option>
               <option value="Menunggu DP">Menunggu DP</option>
@@ -179,7 +195,10 @@ export const AdminOrdersPage: React.FC = () => {
               <input
                 type="checkbox"
                 checked={showAllDates}
-                onChange={(e) => setShowAllDates(e.target.checked)}
+                onChange={(e) => {
+                  setShowAllDates(e.target.checked);
+                  setPage(1);
+                }}
                 className="h-4 w-4 accent-[#245C3D]"
               />
               <span>Tampilkan semua tanggal</span>
@@ -199,6 +218,7 @@ export const AdminOrdersPage: React.FC = () => {
               onClick={() => {
                 setShowAllDates(true);
                 setStatusFilter('Semua');
+                setPage(1);
               }}
             >
               Tampilkan Semua Pesanan
@@ -206,88 +226,175 @@ export const AdminOrdersPage: React.FC = () => {
           }
         />
       ) : (
-        <section className="overflow-hidden rounded-2xl border border-[#DCE5DA] bg-white">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[880px] text-sm">
-              <thead className="bg-[#EEF5EC] text-xs font-semibold text-[#243128]">
-                <tr>
-                  <th className="px-4 py-3 text-left">Kode</th>
-                  <th className="px-4 py-3 text-left">Pelanggan</th>
-                  <th className="px-4 py-3 text-left">Paket</th>
-                  <th className="px-4 py-3 text-right">Porsi</th>
-                  <th className="px-4 py-3 text-left">Tanggal / Waktu Acara</th>
-                  <th className="px-4 py-3 text-left">Kanal</th>
-                  <th className="px-4 py-3 text-left">Status Pesanan</th>
-                  <th className="px-4 py-3 text-left">Pembayaran</th>
-                  <th className="px-4 py-3 text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#EEF2EC]">
-                {filteredOrders.map((o) => {
-                  const totalPorsi = o.items.reduce(
-                    (s, it) => s + it.jumlahPorsi,
-                    0
-                  );
-                  const pendingPel = payments.some(
-                    (p) =>
-                      p.pesananId === o.id &&
-                      p.jenis === 'Pelunasan' &&
-                      p.status === 'Menunggu Verifikasi'
-                  );
-                  return (
-                    <tr key={o.id} className="hover:bg-[#F5F7F4]/70">
-                      <td className="px-4 py-3 font-mono text-xs font-bold text-[#245C3D]">
-                        {o.kodePesanan}
-                      </td>
-                      <td className="px-4 py-3">
-                        <p className="font-semibold text-[#243128]">
-                          {o.namaPelanggan}
+        <div className="space-y-4">
+          <section className="overflow-hidden rounded-2xl border border-[#DCE5DA] bg-white">
+            {/* Mobile Card List (md:hidden) */}
+            <div className="divide-y divide-[#EEF2EC] md:hidden">
+              {paginatedOrders.map((o) => {
+                const totalPorsi = o.items.reduce(
+                  (s, it) => s + it.jumlahPorsi,
+                  0
+                );
+                const pendingPel = payments.some(
+                  (p) =>
+                    p.pesananId === o.id &&
+                    p.jenis === 'Pelunasan' &&
+                    p.status === 'Menunggu Verifikasi'
+                );
+                return (
+                  <div key={o.id} className="p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="code-reference text-sm font-bold text-[#205236]">
+                          {o.kodePesanan}
                         </p>
-                        <p className="text-xs text-[#55645A]">{o.noKontak}</p>
-                      </td>
-                      <td className="px-4 py-3 text-xs text-[#243128]">
-                        {o.items.map((it) => it.namaProduk).join(', ')}
-                      </td>
-                      <td className="px-4 py-3 text-right font-semibold">
-                        {totalPorsi}
-                      </td>
-                      <td className="px-4 py-3 text-xs">
-                        <p className="font-medium text-[#243128]">
-                          {formatTanggalIndonesia(o.tanggalAcara)}
+                        <p className="text-sm font-semibold text-[#1D2820]">
+                          {o.namaPelanggan}{' '}
+                          <span className="font-normal text-xs text-[#525E54] tabular-nums">
+                            ({o.noKontak})
+                          </span>
                         </p>
-                        <p className="text-[#55645A]">
-                          {formatWaktuWib(o.waktuAcara)}
-                        </p>
-                      </td>
-                      <td className="px-4 py-3 text-xs font-medium text-[#243128]">
+                      </div>
+                      <span className="rounded-full bg-[#F4F2EC] px-2.5 py-0.5 text-xs font-semibold text-[#1D2820]">
                         {o.kanal}
-                      </td>
-                      <td className="px-4 py-3">
+                      </span>
+                    </div>
+
+                    <p className="text-xs text-[#1D2820] tabular-nums">
+                      <strong>{totalPorsi} porsi:</strong>{' '}
+                      {o.items.map((it) => it.namaProduk).join(', ')}
+                    </p>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#525E54] tabular-nums">
+                      <span>
+                        Acara: <strong className="text-[#1D2820]">{formatTanggalIndonesia(o.tanggalAcara)}</strong> •{' '}
+                        {formatWaktuWib(o.waktuAcara)}
+                      </span>
+                      <span className="font-bold text-[#1D2820] tabular-price">
+                        {formatRupiah(o.totalHarga)}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <div className="flex flex-wrap gap-1.5">
                         <OrderStatusBadge status={o.statusPesanan} />
-                      </td>
-                      <td className="px-4 py-3">
                         <PaymentStatusBadge
                           status={o.statusPembayaran}
                           hasPendingPelunasan={pendingPel}
                         />
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => openDetail(o)}
-                        >
-                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                          Detail
-                        </Button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => openDetail(o)}
+                      >
+                        <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                        Detail
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Table (hidden md:block) */}
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full min-w-[880px] text-sm">
+                <thead className="bg-[#EEF5EC] text-xs font-semibold text-[#243128]">
+                  <tr>
+                    <th className="px-4 py-3 text-left">Kode</th>
+                    <th className="px-4 py-3 text-left">Pelanggan</th>
+                    <th className="px-4 py-3 text-left">Paket</th>
+                    <th className="px-4 py-3 text-right">Porsi</th>
+                    <th className="px-4 py-3 text-left">Tanggal / Waktu Acara</th>
+                    <th className="px-4 py-3 text-left">Kanal</th>
+                    <th className="px-4 py-3 text-left">Status Pesanan</th>
+                    <th className="px-4 py-3 text-left">Pembayaran</th>
+                    <th className="px-4 py-3 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EEF2EC]">
+                  {paginatedOrders.map((o) => {
+                    const totalPorsi = o.items.reduce(
+                      (s, it) => s + it.jumlahPorsi,
+                      0
+                    );
+                    const pendingPel = payments.some(
+                      (p) =>
+                        p.pesananId === o.id &&
+                        p.jenis === 'Pelunasan' &&
+                        p.status === 'Menunggu Verifikasi'
+                    );
+                    return (
+                      <tr key={o.id} className="hover:bg-[#FBF9F5]">
+                        <td className="code-reference px-4 py-3 text-xs font-bold text-[#205236] whitespace-nowrap">
+                          {o.kodePesanan}
+                        </td>
+                        <td className="px-4 py-3">
+                          <p className="font-semibold text-[#1D2820]">
+                            {o.namaPelanggan}
+                          </p>
+                          <p className="text-xs text-[#525E54] tabular-nums">{o.noKontak}</p>
+                        </td>
+                        <td className="px-4 py-3 text-xs text-[#1D2820]">
+                          {o.items.map((it) => it.namaProduk).join(', ')}
+                        </td>
+                        <td className="px-4 py-3 text-right font-semibold whitespace-nowrap tabular-nums">
+                          {totalPorsi}
+                        </td>
+                        <td className="px-4 py-3 text-xs whitespace-nowrap tabular-nums">
+                          <p className="font-medium text-[#1D2820]">
+                            {formatTanggalIndonesia(o.tanggalAcara)}
+                          </p>
+                          <p className="text-[#525E54]">
+                            {formatWaktuWib(o.waktuAcara)}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3 text-xs font-medium text-[#243128] whitespace-nowrap">
+                          {o.kanal}
+                        </td>
+                        <td className="px-4 py-3">
+                          <OrderStatusBadge status={o.statusPesanan} />
+                        </td>
+                        <td className="px-4 py-3">
+                          <PaymentStatusBadge
+                            status={o.statusPembayaran}
+                            hasPendingPelunasan={pendingPel}
+                          />
+                        </td>
+                        <td className="px-4 py-3 text-right whitespace-nowrap">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => openDetail(o)}
+                          >
+                            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                            Detail
+                          </Button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <Pagination
+            page={safePage}
+            totalPages={totalPages}
+            totalItems={filteredOrders.length}
+            pageSize={pageSize}
+            itemLabel="pesanan"
+            pageSizeOptions={[5, 10, 20]}
+            alwaysShow
+            onPageChange={setPage}
+            onPageSizeChange={(nextSize) => {
+              setPageSize(nextSize);
+              setPage(1);
+            }}
+          />
+        </div>
       )}
 
       {/* Order Detail Modal / Drawer */}
@@ -317,15 +424,18 @@ export const AdminOrdersPage: React.FC = () => {
 
           return (
             <div className="space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F5F7F4] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F4F2EC] p-4">
                 <div>
-                  <p className="text-xs text-[#55645A]">
-                    {selectedOrder.nomorNota} • {selectedOrder.kanal}
+                  <p className="text-xs text-[#525E54]">
+                    <span className="code-reference font-semibold text-[#1D2820]">
+                      {selectedOrder.nomorNota}
+                    </span>{' '}
+                    • {selectedOrder.kanal}
                   </p>
-                  <p className="text-base font-bold text-[#243128]">
+                  <p className="text-base font-bold text-[#1D2820] tabular-nums">
                     {selectedOrder.namaPelanggan} ({selectedOrder.noKontak})
                   </p>
-                  <p className="text-xs text-[#55645A]">
+                  <p className="text-xs text-[#525E54] tabular-nums">
                     Acara: {formatTanggalIndonesia(selectedOrder.tanggalAcara, true)} •{' '}
                     {formatWaktuWib(selectedOrder.waktuAcara)}
                   </p>
@@ -391,28 +501,54 @@ export const AdminOrdersPage: React.FC = () => {
                 </div>
               )}
 
-              <div className="rounded-xl border border-[#DCE5DA] p-4 space-y-2 text-sm">
+              <div className="rounded-xl border border-[#DFDBD0] p-4 space-y-2.5 text-sm">
                 {selectedOrder.items.map((it, idx) => (
-                  <div key={idx} className="flex justify-between">
-                    <span>
-                      {it.namaProduk} ({it.jumlahPorsi} porsi)
-                    </span>
-                    <span className="font-semibold">
-                      {formatRupiah(it.subtotal)}
-                    </span>
+                  <div key={it.idDetail ?? idx} className="space-y-1">
+                    <div className="flex justify-between gap-2">
+                      <span className="font-medium text-[#1D2820] tabular-nums">
+                        {it.namaProduk} ({it.jumlahPorsi} porsi ×{' '}
+                        {formatRupiah(it.hargaPerPorsi)})
+                      </span>
+                      <span className="font-semibold text-[#1D2820] tabular-price shrink-0">
+                        {formatRupiah(it.subtotal)}
+                      </span>
+                    </div>
+                    {it.addons && it.addons.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {it.addons.map((addon) => (
+                          <span
+                            key={addon.id_opsi}
+                            className="inline-flex items-center gap-1 rounded-md border border-[#DFDBD0] bg-[#FBF9F5] px-2 py-0.5 text-[11px] font-medium text-[#525E54] tabular-price"
+                          >
+                            <span>{addon.nama_opsi}</span>
+                            {addon.harga_tambahan > 0 && (
+                              <span className="font-semibold text-[#205236]">
+                                +{formatRupiah(addon.harga_tambahan)}
+                              </span>
+                            )}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 ))}
-                <div className="border-t border-[#EEF2EC] pt-2 flex justify-between font-bold">
+                <div className="border-t border-[#EFECE4] pt-2.5 flex justify-between font-bold text-[#1D2820] tabular-price">
                   <span>Total Tagihan</span>
                   <span>{formatRupiah(selectedOrder.totalHarga)}</span>
                 </div>
-                <div className="flex justify-between text-xs text-[#55645A]">
+                <div className="flex justify-between text-xs text-[#525E54] tabular-price">
+                  <span>Nominal DP Minimum Nota</span>
+                  <span className="font-semibold text-[#1D2820]">
+                    {formatRupiah(selectedOrder.dpMinimumNota)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-xs text-[#525E54] tabular-price">
                   <span>Sudah Diterima</span>
                   <span className="font-semibold text-[#137333]">
                     {formatRupiah(paid)}
                   </span>
                 </div>
-                <div className="flex justify-between text-xs font-bold text-[#245C3D]">
+                <div className="flex justify-between text-xs font-bold text-[#205236] tabular-price">
                   <span>Sisa Pembayaran Saat Ini</span>
                   <span>{formatRupiah(remaining)}</span>
                 </div>

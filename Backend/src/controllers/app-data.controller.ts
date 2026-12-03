@@ -2,6 +2,11 @@ import type { RequestHandler } from 'express';
 import { dayjs, toWIB } from '../utils/datetime';
 import { getPool, sql } from '../config/database';
 import { ok } from '../utils/response';
+import {
+  getBootstrapMenuAddons,
+  getProductAddonMappings,
+  listAddonGroups,
+} from '../services/addon.service';
 
 const ORDER_STATUS: Record<string, string> = {
   MENUNGGU_DP: 'Menunggu DP',
@@ -43,7 +48,7 @@ export const bootstrap: RequestHandler = async (req, res, next) => {
     const userResult = await pool.request()
       .input('id', sql.Int, user.id)
       .query(`
-        SELECT id_pengguna, nama_lengkap, username, email, role, aktif
+        SELECT id_pengguna, nama_lengkap, email, role, aktif
         FROM dbo.pengguna WHERE id_pengguna = @id AND aktif = 1
       `);
     const currentUser = userResult.recordset[0];
@@ -53,28 +58,39 @@ export const bootstrap: RequestHandler = async (req, res, next) => {
       error: { code: 'ERR-AUTH-04', message: 'Sesi tidak valid', fields: {} },
     });
 
-    const productsResult = await pool.request()
-      .query(`
+    const [
+      productsResult,
+      compositionsResult,
+      menuAddonsByProduct,
+      productAddonMappings,
+      addonGroups,
+    ] = await Promise.all([
+      pool.request().query(`
         SELECT p.id_produk, p.nama_paket, p.jenis_paket, p.deskripsi, p.isi_paket,
                p.harga_per_porsi, p.aktif,
                CASE WHEN p.foto_path IS NULL THEN NULL ELSE CONCAT('/media/produk/', p.id_produk) END AS foto_url
         FROM dbo.produk p
         ${isStaff ? '' : 'WHERE p.aktif = 1'}
         ORDER BY p.nama_paket, p.id_produk
-      `);
-    const compositionsResult = await pool.request()
-      .query(`
+      `),
+      pool.request().query(`
         SELECT kp.id_produk, kp.id_item, kp.jumlah_per_porsi
         FROM dbo.komposisi_paket kp
         JOIN dbo.produk p ON p.id_produk = kp.id_produk
-        ${isStaff ? '' : 'WHERE p.aktif = 1'}
-      `);
+        WHERE kp.aktif = 1 ${isStaff ? '' : 'AND p.aktif = 1'}
+      `),
+      getBootstrapMenuAddons(isStaff),
+      isStaff ? getProductAddonMappings() : Promise.resolve(new Map()),
+      isStaff ? listAddonGroups() : Promise.resolve([]),
+    ]);
+
     const compositions = new Map<number, Array<{ itemId: number; jumlahPerPorsi: number }>>();
     for (const row of compositionsResult.recordset) {
       const current = compositions.get(row.id_produk) ?? [];
       current.push({ itemId: row.id_item, jumlahPerPorsi: Number(row.jumlah_per_porsi) });
       compositions.set(row.id_produk, current);
     }
+
     const products = productsResult.recordset.map((row) => ({
       id: row.id_produk,
       nama: row.nama_paket,
@@ -86,12 +102,16 @@ export const bootstrap: RequestHandler = async (req, res, next) => {
       fotoUrl: row.foto_url,
       aktif: Boolean(row.aktif),
       komposisi: compositions.get(row.id_produk) ?? [],
+      grupAddOn: menuAddonsByProduct.get(row.id_produk) ?? [],
+      ...(isStaff ? { produkGrupAddOn: productAddonMappings.get(row.id_produk) ?? [] } : {}),
     }));
 
     const inventoryResult = isStaff
       ? await pool.request().query(`
           SELECT i.id_item, i.nama_item, i.tipe, i.satuan, i.stok_saat_ini, i.batas_minimum,
                  CASE WHEN EXISTS (SELECT 1 FROM dbo.komposisi_paket k WHERE k.id_item = i.id_item)
+                        OR EXISTS (SELECT 1 FROM dbo.komposisi_addon ka WHERE ka.id_item = i.id_item)
+                        OR EXISTS (SELECT 1 FROM dbo.mutasi_stok m WHERE m.id_item = i.id_item)
                       THEN 1 ELSE 0 END AS sudah_digunakan
           FROM dbo.item_inventaris i WHERE i.aktif = 1 ORDER BY i.nama_item, i.id_item
         `)
@@ -106,52 +126,76 @@ export const bootstrap: RequestHandler = async (req, res, next) => {
       sudahDigunakan: Boolean(row.sudah_digunakan),
     }));
 
-    const orderResult = await pool.request()
-      .input('userId', sql.Int, user.id)
-      .query(`
-        SELECT p.id_pesanan, p.kode_pesanan, p.nama_pelanggan, p.no_kontak,
-               p.id_pelanggan, p.kanal, p.tanggal_acara, p.waktu_acara, p.catatan,
-               p.status_pesanan, p.status_pembayaran, p.total_harga, p.dibuat_pada,
-               p.alasan_pembatalan, n.nomor_nota, n.nominal_dp, n.sisa_pembayaran
-        FROM dbo.pesanan p
-        LEFT JOIN dbo.nota_digital n ON n.id_pesanan = p.id_pesanan
-        WHERE ${isStaff ? '1 = 1' : 'p.id_pelanggan = @userId'}
-        ORDER BY p.dibuat_pada DESC, p.id_pesanan DESC
-      `);
-    const detailResult = await pool.request()
-      .input('userId', sql.Int, user.id)
-      .query(`
-        SELECT d.id_pesanan, d.id_produk, pr.nama_paket, pr.jenis_paket,
-               d.jumlah_porsi, d.harga_satuan, d.subtotal
-        FROM dbo.detail_pesanan d
-        JOIN dbo.pesanan p ON p.id_pesanan = d.id_pesanan
-        JOIN dbo.produk pr ON pr.id_produk = d.id_produk
-        WHERE ${isStaff ? '1 = 1' : 'p.id_pelanggan = @userId'}
-        ORDER BY d.id_detail
-      `);
-    const historyResult = await pool.request()
-      .input('userId', sql.Int, user.id)
-      .query(`
-        SELECT h.id_pesanan, h.status, h.waktu
-        FROM dbo.riwayat_status_pesanan h
-        JOIN dbo.pesanan p ON p.id_pesanan = h.id_pesanan
-        WHERE ${isStaff ? '1 = 1' : 'p.id_pelanggan = @userId'}
-        ORDER BY h.waktu, h.id_riwayat
-      `);
+    const [orderResult, detailResult, detailAddonResult, historyResult] = await Promise.all([
+      pool.request()
+        .input('userId', sql.Int, user.id)
+        .query(`
+          SELECT p.id_pesanan, p.kode_pesanan, p.nama_pelanggan, p.no_kontak,
+                 p.id_pelanggan, p.kanal, p.tanggal_acara, p.waktu_acara, p.catatan,
+                 p.status_pesanan, p.status_pembayaran, p.total_harga, p.dibuat_pada,
+                 p.alasan_pembatalan, n.nomor_nota, n.nominal_dp, n.sisa_pembayaran
+          FROM dbo.pesanan p
+          LEFT JOIN dbo.nota_digital n ON n.id_pesanan = p.id_pesanan
+          WHERE ${isStaff ? '1 = 1' : 'p.id_pelanggan = @userId'}
+          ORDER BY p.dibuat_pada DESC, p.id_pesanan DESC
+        `),
+      pool.request()
+        .input('userId', sql.Int, user.id)
+        .query(`
+          SELECT d.id_detail, d.id_pesanan, d.id_produk, pr.nama_paket, pr.jenis_paket,
+                 d.jumlah_porsi, d.harga_satuan, d.subtotal
+          FROM dbo.detail_pesanan d
+          JOIN dbo.pesanan p ON p.id_pesanan = d.id_pesanan
+          JOIN dbo.produk pr ON pr.id_produk = d.id_produk
+          WHERE ${isStaff ? '1 = 1' : 'p.id_pelanggan = @userId'}
+          ORDER BY d.id_detail
+        `),
+      pool.request()
+        .input('userId', sql.Int, user.id)
+        .query(`
+          SELECT dpa.id_detail, dpa.id_opsi, dpa.nama_opsi, dpa.harga_tambahan
+          FROM dbo.detail_pesanan_addon dpa
+          JOIN dbo.detail_pesanan d ON d.id_detail = dpa.id_detail
+          JOIN dbo.pesanan p ON p.id_pesanan = d.id_pesanan
+          WHERE ${isStaff ? '1 = 1' : 'p.id_pelanggan = @userId'}
+          ORDER BY dpa.id_detail_addon
+        `),
+      pool.request()
+        .input('userId', sql.Int, user.id)
+        .query(`
+          SELECT h.id_pesanan, h.status, h.waktu
+          FROM dbo.riwayat_status_pesanan h
+          JOIN dbo.pesanan p ON p.id_pesanan = h.id_pesanan
+          WHERE ${isStaff ? '1 = 1' : 'p.id_pelanggan = @userId'}
+          ORDER BY h.waktu, h.id_riwayat
+        `),
+    ]);
+
     type DetailRow = (typeof detailResult.recordset)[number];
+    type DetailAddonRow = (typeof detailAddonResult.recordset)[number];
     type HistoryRow = (typeof historyResult.recordset)[number];
+
+    const addonsByDetail = new Map<number, DetailAddonRow[]>();
+    for (const row of detailAddonResult.recordset) {
+      const current = addonsByDetail.get(row.id_detail) ?? [];
+      current.push(row);
+      addonsByDetail.set(row.id_detail, current);
+    }
+
     const detailsByOrder = new Map<number, DetailRow[]>();
     for (const row of detailResult.recordset) {
       const current = detailsByOrder.get(row.id_pesanan) ?? [];
       current.push(row);
       detailsByOrder.set(row.id_pesanan, current);
     }
+
     const historyByOrder = new Map<number, HistoryRow[]>();
     for (const row of historyResult.recordset) {
       const current = historyByOrder.get(row.id_pesanan) ?? [];
       current.push(row);
       historyByOrder.set(row.id_pesanan, current);
     }
+
     const orders = orderResult.recordset.map((row) => ({
       id: row.id_pesanan,
       kodePesanan: row.kode_pesanan,
@@ -164,12 +208,18 @@ export const bootstrap: RequestHandler = async (req, res, next) => {
       waktuAcara: dayjs.utc(row.waktu_acara).format('HH:mm'),
       catatan: row.catatan ?? '',
       items: (detailsByOrder.get(row.id_pesanan) ?? []).map((detail) => ({
+        idDetail: detail.id_detail,
         produkId: detail.id_produk,
         namaProduk: detail.nama_paket,
         jenisPaket: detail.jenis_paket,
         hargaPerPorsi: Number(detail.harga_satuan),
         jumlahPorsi: detail.jumlah_porsi,
         subtotal: Number(detail.subtotal),
+        addons: (addonsByDetail.get(detail.id_detail) ?? []).map((addon) => ({
+          id_opsi: addon.id_opsi,
+          nama_opsi: addon.nama_opsi,
+          harga_tambahan: Number(addon.harga_tambahan),
+        })),
       })),
       totalHarga: Number(row.total_harga),
       dpMinimumNota: Number(row.nominal_dp ?? 0),
@@ -218,7 +268,7 @@ export const bootstrap: RequestHandler = async (req, res, next) => {
 
     const usersResult = isStaff
       ? await pool.request().query(`
-          SELECT id_pengguna, nama_lengkap, username, email, role, aktif
+          SELECT id_pengguna, nama_lengkap, email, role, aktif
           FROM dbo.pengguna ORDER BY nama_lengkap, id_pengguna
         `)
       : { recordset: [] };
@@ -226,26 +276,28 @@ export const bootstrap: RequestHandler = async (req, res, next) => {
       id: row.id_pengguna,
       idKode: `USR-${String(row.id_pengguna).padStart(4, '0')}`,
       namaLengkap: row.nama_lengkap,
-      username: row.username ?? undefined,
       email: row.email,
       role: row.role,
       aktif: Boolean(row.aktif),
     }));
 
+    const settingsRow = await pool.request().query(`
+      SELECT mode, persen_dp FROM dbo.pengaturan_pemesanan WHERE id = 1
+    `);
+    const persenDp = Number(settingsRow.recordset[0]?.persen_dp ?? 50);
+
     let operationalSettings = null;
     if (isStaff) {
-      const settings = await pool.request().query(`
-        SELECT mode FROM dbo.pengaturan_pemesanan WHERE id = 1
-      `);
       const schedule = await pool.request().query(`
         SELECT hari, jam_buka, jam_tutup, aktif FROM dbo.jadwal_operasional
         WHERE id_pengaturan = 1
         ORDER BY CASE hari WHEN 'Senin' THEN 1 WHEN 'Selasa' THEN 2 WHEN 'Rabu' THEN 3
           WHEN 'Kamis' THEN 4 WHEN 'Jumat' THEN 5 WHEN 'Sabtu' THEN 6 ELSE 7 END
       `);
-      if (settings.recordset[0] && schedule.recordset.length === 7) {
+      if (settingsRow.recordset[0] && schedule.recordset.length === 7) {
         operationalSettings = {
-          mode: settings.recordset[0].mode,
+          mode: settingsRow.recordset[0].mode,
+          persenDp,
           jadwal: schedule.recordset.map((day) => ({
             hari: day.hari,
             aktif: Boolean(day.aktif),
@@ -261,16 +313,17 @@ export const bootstrap: RequestHandler = async (req, res, next) => {
         id: currentUser.id_pengguna,
         idKode: `USR-${String(currentUser.id_pengguna).padStart(4, '0')}`,
         namaLengkap: currentUser.nama_lengkap,
-        username: currentUser.username ?? undefined,
         email: currentUser.email,
         role: currentUser.role,
         aktif: Boolean(currentUser.aktif),
       },
       users,
       products,
+      addonGroups,
       inventory,
       orders,
       payments,
+      persenDp,
       operationalSettings,
     });
   } catch (error) {

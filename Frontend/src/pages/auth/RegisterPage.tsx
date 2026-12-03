@@ -78,8 +78,8 @@ export const RegisterPage: React.FC = () => {
     if (namaLengkap.trim().length < 2 || namaLengkap.trim().length > 100) {
       nextErrors.namaLengkap = 'Nama lengkap harus 2–100 karakter.';
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      nextErrors.email = 'Masukkan alamat email yang valid.';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) || email.trim().length > 150) {
+      nextErrors.email = 'Masukkan alamat email yang valid (maksimal 150 karakter).';
     }
     if (password.length < 8) {
       nextErrors.password = 'Kata sandi minimal 8 karakter.';
@@ -126,8 +126,8 @@ export const RegisterPage: React.FC = () => {
 
   return (
     <CustomerLayout>
-      <div className="mx-auto max-w-xl px-4 py-8 sm:px-6 lg:py-12">
-        <div className="rounded-2xl border border-[#DCE5DA] bg-white p-6 shadow-sm sm:p-8">
+      <div className="animate-fade-up mx-auto max-w-xl px-4 py-8 sm:px-6 lg:py-12">
+        <div className="rounded-2xl border border-[#E2E8E0] bg-white p-6 shadow-xs sm:p-8">
           <h1 className="font-brand text-2xl font-bold text-[#243128] sm:text-3xl">
             Daftar Akun Pelanggan
           </h1>
@@ -159,8 +159,9 @@ export const RegisterPage: React.FC = () => {
 
             <Input
               id="reg-email"
-              label="Email"
+              label="Alamat Email"
               type="email"
+              maxLength={150}
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -217,7 +218,13 @@ export const RegisterPage: React.FC = () => {
               )}
             </div>
 
-            <Button type="submit" variant="primary" className="w-full" disabled={isSubmitting}>
+            <Button
+              type="submit"
+              variant="primary"
+              loading={isSubmitting}
+              className="w-full"
+              disabled={isSubmitting}
+            >
               {isSubmitting ? 'Memverifikasi dan mendaftar...' : 'Daftar Sekarang'}
             </Button>
           </form>

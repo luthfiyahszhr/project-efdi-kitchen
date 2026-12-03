@@ -14,6 +14,8 @@ interface LogParams {
 
 /** Menulis ke dbo.log_aktivitas; data_lama/data_baru diserialisasi sebagai JSON. */
 export async function log(p: LogParams): Promise<void> {
+  // These entity changes are already recorded by database triggers.
+  if (/^(PRODUK_|PENGGUNA_|GRUP_ADDON_|OPSI_ADDON_|PRODUK_ADDON_)/.test(p.aksi)) return;
   const request = p.transaction ? new sql.Request(p.transaction) : (await getPool()).request();
   await request
     .input('actor', sql.Int, p.actorId ?? null)

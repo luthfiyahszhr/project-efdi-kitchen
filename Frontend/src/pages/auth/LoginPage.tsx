@@ -37,7 +37,7 @@ export const LoginPage: React.FC = () => {
     setErrorMsg('');
 
     if (!identifier.trim() || !password) {
-      setErrorMsg('Email/username dan kata sandi wajib diisi.');
+      setErrorMsg('Alamat email dan kata sandi wajib diisi.');
       return;
     }
 
@@ -45,7 +45,7 @@ export const LoginPage: React.FC = () => {
     try {
       const res = await login(identifier, password);
       if (!res.ok || !res.user) {
-        setErrorMsg(res.error || 'Email/username atau kata sandi tidak sesuai.');
+        setErrorMsg(res.error || 'Alamat email atau kata sandi tidak sesuai.');
         return;
       }
 
@@ -72,8 +72,8 @@ export const LoginPage: React.FC = () => {
 
   return (
     <CustomerLayout>
-      <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:py-12">
-        <div className="grid grid-cols-1 overflow-hidden rounded-2xl border border-[#DCE5DA] bg-white shadow-sm lg:grid-cols-12">
+      <div className="animate-fade-up mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:py-12">
+        <div className="grid grid-cols-1 overflow-hidden rounded-2xl border border-[#E2E8E0] bg-white shadow-xs lg:grid-cols-12">
           {/* Left supportive food photography */}
           <div className="relative hidden bg-[#EEF5EC] lg:col-span-5 lg:block">
             <img
@@ -149,11 +149,12 @@ export const LoginPage: React.FC = () => {
             <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>
               <Input
                 id="login-identifier"
-                label="Email atau Username"
-                type="text"
+                label="Alamat Email"
+                type="email"
+                maxLength={150}
                 required
-                autoComplete="username"
-                placeholder="nama@email.com atau username"
+                autoComplete="email"
+                placeholder="nama@email.com"
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
               />
@@ -187,7 +188,13 @@ export const LoginPage: React.FC = () => {
                 }
               />
 
-              <Button type="submit" variant="primary" className="w-full" disabled={isLocked || isSubmitting}>
+              <Button
+                type="submit"
+                variant="primary"
+                loading={isSubmitting}
+                className="w-full"
+                disabled={isLocked || isSubmitting}
+              >
                 Masuk
               </Button>
             </form>

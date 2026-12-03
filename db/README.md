@@ -6,25 +6,25 @@ Skrip ini berisi inisialisasi skema dan data *seed* untuk sistem manajemen pemes
 Jalankan berurutan menggunakan **SQL Server Management Studio (SSMS)**. `01-create-database-and-user.sql` membuat database; skema baru juga dapat membuatnya jika belum ada.
 
 ## Ringkasan Data Seed
-* **Total Tabel (14):** 13 tabel bisnis dan `ApiSession` untuk sesi API.
-* **Data Transaksi (86 Pesanan):**
-  * `EFD-TEST01` (`id_pesanan = 1`): Data uji coba skenario pesanan dibatalkan (`DIBATALKAN`).
-  * `EFD-260001` s.d. `EFD-260085` (`id_pesanan = 2..86`): 85 transaksi migrasi historis berstatus `SELESAI` dan `LUNAS` (total omzet historis Rp 77.148.040,00).
-* **Katalog & Inventaris:** 71 item produk (ID `1–3` sudah terhubung ke `KomposisiPaket` untuk pengujian pemotongan stok otomatis pada `ItemInventaris`, sedangkan ID `4–71` merupakan katalog hasil migrasi).
+* **Total Tabel (19):** 18 tabel bisnis dan `ApiSession` untuk sesi API.
+* **Data Transaksi (18 pesanan):** tiga contoh pesanan online, 14 transaksi historis datang langsung, dan satu pesanan contoh yang dibatalkan; tersedia 18 nota dan 32 pembayaran.
+* **Katalog & Inventaris:** 34 produk, 22 item, tiga grup add-on, dan 19 opsi add-on.
 
 ## Catatan untuk Tim Backend
 * **Password Placeholder:** Nilai kolom `password_hash` pada tabel `Pengguna` (`owner@efdikitchen.local`, `admin1@efdikitchen.local`, `budi.santoso@gmail.com`, dan `siti.aminah@gmail.com`) masih berupa string *placeholder*. Silakan timpa dengan hash `bcrypt` asli setelah modul autentikasi/register selesai dibuat.
-* **Identity Insert:** Blok `SET IDENTITY_INSERT ... ON/OFF` sudah diatur di dalam skrip agar ID relasi antar tabel tetap konsisten saat dijalankan ulang pada database bersih.
+* **Identity Insert:** Blok `SET IDENTITY_INSERT ... ON/OFF` menjaga ID relasi antar tabel tetap konsisten; marker seed membuat eksekusi ulang setelah sukses tidak memasukkan data lagi.
 
 ## Cara Menjalankan di SSMS
 Jalankan file `.sql` di folder ini secara berurutan melalui **SQL Server Management Studio (SSMS)** dengan menekan **Execute** (`F5`) pada masing-masing file:
 1. `00-setup-mixed-mode.sql` — Mengaktifkan autentikasi *Mixed Mode* (SQL Server & Windows Authentication) jika belum aktif.
 2. `01-create-database-and-user.sql` — Membuat database `EfdiKitchenDB` beserta *login/user* aplikasi.
 3. `02-schema.sql` — Membuat tabel, indeks, fungsi, *view*, dan *trigger* sesuai skema terbaru.
-4. `03-seed.sql` — Mengisi data awal (*seed*) serta migrasi 85 transaksi historis ke dalam tabel.
+4. `03-seed.sql` — Mengisi data awal (*seed*) dan transaksi contoh/historis.
 
-Skema terbaru sudah membuat tabel `ApiSession` dan mengizinkan `batas_minimum` bernilai `NULL`; file migrasi `04` dan `05` tidak diperlukan. Pastikan menjalankan skema sebelum seed.
+Skema terbaru sudah membuat tabel `ApiSession`, mengizinkan `batas_minimum` bernilai `NULL`, dan menambahkan `aktif` ke `produk_grup_addon`, `komposisi_paket`, serta `komposisi_addon` untuk mempertahankan relasi yang dinonaktifkan. Kolom ditambahkan secara aditif pada tabel lama tanpa menghapus data; file migrasi `04` dan `05` tidak diperlukan. Pastikan menjalankan skema sebelum seed.
 
-> **Penting:** skrip skema membuat tabel hanya jika belum ada; menjalankannya pada database lama tidak otomatis mengubah struktur tabel yang sudah ada. Untuk database yang telah berisi data, siapkan dan uji skrip migrasi `ALTER` terlebih dahulu. Jangan menghapus database berisi data tanpa cadangan.
+> **Penting:** skrip skema membuat tabel jika belum ada dan hanya menambahkan kolom kompatibilitas yang diperlukan. Jangan menghapus database berisi data tanpa cadangan.
+
+Seed memakai marker audit dan transaksi; setelah satu eksekusi berhasil, eksekusi ulang tidak menambahkan duplikat. Gunakan seed pertama kali hanya pada database kosong, bukan untuk memperbarui database operasional.
 
 Backend juga memerlukan `GOOGLE_RECAPTCHA_SECRET` di file `.env` untuk mengaktifkan registrasi. Gunakan secret Google reCAPTCHA milik aplikasi; jangan commit file `.env`.

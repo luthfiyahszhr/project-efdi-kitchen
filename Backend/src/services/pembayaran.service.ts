@@ -1,9 +1,8 @@
-import fs from 'fs';
-import { sql, withTransaction } from '../config/database';
+import { sql, queryWithContext, withTransaction } from '../config/database';
 import { AppError } from '../utils/errors';
-import { SQL_NOW_UTC } from '../utils/datetime';
 import type { AuthUser } from '../types/express';
 import * as logSvc from './log.service';
+import { deletePhoto, generateStorageKey, uploadPhoto } from './storage.service';
 
 const sen = (n: number | string) => Math.round(Number(n) * 100);
 
@@ -23,15 +22,14 @@ export async function uploadBukti({
   // CK_Bayar_bukti: TUNAI tanpa bukti, selain TUNAI wajib ada bukti
   if (metode === 'TUNAI') {
     if (!isStaff) throw new AppError('ERR-PAY-04', 409);
-    if (file) {
-      try {
-        await fs.promises.unlink(file.path);
-      } catch (error) {
-        console.error('[UPLOAD] Gagal menghapus file bukti tunai:', error);
-      }
-    }
   } else if (!file) {
     throw new AppError('ERR-VAL-05', 422, 'File bukti wajib diunggah');
+  }
+
+  let uploadedKey: string | null = null;
+  if (metode !== 'TUNAI' && file) {
+    uploadedKey = generateStorageKey('bukti', file.originalname);
+    await uploadPhoto(uploadedKey, file.buffer, file.mimetype);
   }
 
   try {
@@ -89,8 +87,8 @@ export async function uploadBukti({
         .input('idPesanan', sql.Int, order.id_pesanan)
         .input('jenis', sql.NVarChar(15), jenis)
         .input('metode', sql.NVarChar(15), metode)
-        .input('nominal', sql.Decimal(12, 2), nominal)
-        .input('buktiPath', sql.NVarChar(255), metode === 'TUNAI' ? null : file!.filename)
+        .input('nominal', sql.Decimal(14, 2), nominal)
+        .input('buktiPath', sql.NVarChar(255), uploadedKey)
         .input('statusSebelum', sql.NVarChar(25), order.status_pembayaran)
         .input('dicatatOleh', sql.Int, isStaff ? user.id : null)
         .query(`
@@ -124,13 +122,13 @@ export async function uploadBukti({
         nominal,
         status_pembayaran_pesanan: jenis === 'DP' ? 'MENUNGGU_VERIFIKASI' : 'DP_DITERIMA',
       };
-    });
+    }, { actorId: user.id, ip: ip ?? null });
   } catch (err) {
-    if (file) {
+    if (uploadedKey) {
       try {
-        await fs.promises.unlink(file.path);
+        await deletePhoto(uploadedKey);
       } catch (cleanupError) {
-        console.error('[UPLOAD] Gagal menghapus file setelah transaksi gagal:', cleanupError);
+        console.error('[UPLOAD] Gagal menghapus file dari Garage setelah transaksi gagal:', cleanupError);
       }
     }
     throw err;
@@ -158,136 +156,17 @@ export async function verify({
     throw new AppError('ERR-PAY-02', 422, 'Alasan penolakan wajib diisi');
   }
 
-  return withTransaction(async (trx) => {
-    const paymentRef = await new sql.Request(trx)
-      .input('id', sql.Int, idPembayaran)
-      .query(`
-        SELECT id_pesanan
-        FROM dbo.pembayaran
-        WHERE id_pembayaran = @id
-      `);
-    const orderId: number | undefined = paymentRef.recordset[0]?.id_pesanan;
-    if (orderId === undefined) throw new AppError('ERR-ORD-01', 404, 'Pembayaran tidak ditemukan');
-
-    const orderResult = await new sql.Request(trx)
-      .input('id', sql.Int, orderId)
-      .query(`
-        SELECT id_pesanan, total_harga, status_pesanan
-        FROM dbo.pesanan WITH (UPDLOCK, ROWLOCK)
-        WHERE id_pesanan = @id
-      `);
-    const order = orderResult.recordset[0];
-    if (!order) throw new AppError('ERR-ORD-01', 404, 'Pesanan tidak ditemukan');
-
-    const paymentResult = await new sql.Request(trx)
-      .input('id', sql.Int, idPembayaran)
-      .input('orderId', sql.Int, orderId)
-      .query(`
-        SELECT id_pembayaran, id_pesanan, jenis, nominal, status, status_sebelum_verifikasi
-        FROM dbo.pembayaran WITH (UPDLOCK, ROWLOCK)
-        WHERE id_pembayaran = @id AND id_pesanan = @orderId
-      `);
-    const payment = paymentResult.recordset[0];
-    const pay = payment && {
-      ...payment,
-      total_harga: order.total_harga,
-      status_pesanan: order.status_pesanan,
-    };
-    if (!pay) throw new AppError('ERR-ORD-01', 404, 'Pembayaran tidak ditemukan');
-    if (pay.status !== 'MENUNGGU_VERIFIKASI') throw new AppError('ERR-PAY-03', 409);
-    if (pay.status_pesanan === 'DIBATALKAN') throw new AppError('ERR-PAY-06', 409);
-
-    if (aksi === 'DITERIMA') {
-      await new sql.Request(trx)
-        .input('id', sql.Int, idPembayaran)
-        .input('by', sql.Int, user.id)
-        .query(`
-          UPDATE dbo.pembayaran
-          SET status = 'DITERIMA', diverifikasi_oleh = @by, diverifikasi_pada = ${SQL_NOW_UTC}
-          WHERE id_pembayaran = @id
-        `);
-
-      let statusBayarBaru: 'LUNAS' | 'DP_DITERIMA';
-      if (pay.jenis === 'DP') {
-        statusBayarBaru = sen(pay.nominal) >= sen(pay.total_harga) ? 'LUNAS' : 'DP_DITERIMA';
-      } else {
-        statusBayarBaru = 'LUNAS';
-      }
-
-      const naikKePesananBaru = pay.jenis === 'DP' && pay.status_pesanan === 'MENUNGGU_DP';
-      await new sql.Request(trx)
-        .input('idPesanan', sql.Int, pay.id_pesanan)
-        .input('statusBayar', sql.NVarChar(25), statusBayarBaru)
-        .input('naik', sql.Bit, naikKePesananBaru)
-        .query(`
-          UPDATE dbo.pesanan
-          SET status_pembayaran = @statusBayar,
-              status_pesanan = CASE WHEN @naik = 1 THEN 'PESANAN_BARU' ELSE status_pesanan END
-          WHERE id_pesanan = @idPesanan
-        `);
-
-      if (naikKePesananBaru) {
-        await new sql.Request(trx)
-          .input('idPesanan', sql.Int, pay.id_pesanan)
-          .input('by', sql.Int, user.id)
-          .query(`
-            INSERT INTO dbo.riwayat_status_pesanan (id_pesanan, status, id_pengguna)
-            VALUES (@idPesanan, 'PESANAN_BARU', @by)
-          `);
-      }
-
-      await logSvc.log({
-        transaction: trx,
-        actorId: user.id,
-        aksi: 'VERIFIKASI_TERIMA',
-        entitas: 'Pembayaran',
-        entitasId: idPembayaran,
-        dataBaru: { status_pembayaran_pesanan: statusBayarBaru, catatan: alasan || null },
-        ip,
-      });
-
-      return {
-        id_pembayaran: idPembayaran,
-        status: 'DITERIMA',
-        status_pesanan: naikKePesananBaru ? 'PESANAN_BARU' : pay.status_pesanan,
-        status_pembayaran: statusBayarBaru,
-      };
-    }
-
-    // TOLAK
-    const statusKembali: string =
-      pay.status_sebelum_verifikasi ?? (pay.jenis === 'DP' ? 'BELUM_BAYAR' : 'DP_DITERIMA');
-
-    await new sql.Request(trx)
-      .input('id', sql.Int, idPembayaran)
-      .input('by', sql.Int, user.id)
-      .input('alasan', sql.NVarChar(255), alasan)
-      .query(`
-        UPDATE dbo.pembayaran
-        SET status = 'DITOLAK', alasan_penolakan = @alasan,
-            diverifikasi_oleh = @by, diverifikasi_pada = ${SQL_NOW_UTC}
-        WHERE id_pembayaran = @id
-      `);
-    await new sql.Request(trx)
-      .input('idPesanan', sql.Int, pay.id_pesanan)
-      .input('statusBayar', sql.NVarChar(25), statusKembali)
-      .query(`UPDATE dbo.pesanan SET status_pembayaran = @statusBayar WHERE id_pesanan = @idPesanan`);
-
-    await logSvc.log({
-      transaction: trx,
-      actorId: user.id,
-      aksi: 'VERIFIKASI_TOLAK',
-      entitas: 'Pembayaran',
-      entitasId: idPembayaran,
-      dataBaru: { status_pembayaran_pesanan: statusKembali, alasan },
-      ip,
-    });
-
-    return {
-      id_pembayaran: idPembayaran,
-      status: 'DITOLAK',
-      status_pesanan: pay.status_pesanan,
-      status_pembayaran: statusKembali,
-    };
-  });
+  const result = await queryWithContext({ actorId: user.id, ip }, (request) => request
+    .input('id', sql.Int, idPembayaran)
+    .input('user', sql.Int, user.id)
+    .input('keputusan', sql.NVarChar(10), aksi === 'DITERIMA' ? 'TERIMA' : 'TOLAK')
+    .input('alasan', sql.NVarChar(255), alasan || null)
+    .input('ip', sql.NVarChar(45), (ip || '0.0.0.0').slice(0, 45)), `
+      EXEC dbo.sp_verifikasi_pembayaran @id_pembayaran = @id, @keputusan = @keputusan,
+        @alasan = @alasan, @id_pengguna = @user, @alamat_ip = @ip;
+      SELECT py.id_pembayaran, py.status, ps.status_pesanan, ps.status_pembayaran
+      FROM dbo.pembayaran py JOIN dbo.pesanan ps ON ps.id_pesanan = py.id_pesanan
+      WHERE py.id_pembayaran = @id;
+    `);
+  return result.recordset[0];
 }

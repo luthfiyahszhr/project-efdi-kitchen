@@ -107,6 +107,7 @@ CREATE TABLE dbo.komposisi_paket (
     id_produk        INT               NOT NULL,
     id_item          INT               NOT NULL,
     jumlah_per_porsi DECIMAL(10,3)     NOT NULL,
+    aktif            BIT               NOT NULL CONSTRAINT DF_komposisi_paket_aktif DEFAULT 1,
     CONSTRAINT PK_komposisi_paket PRIMARY KEY CLUSTERED (id_komposisi),
     CONSTRAINT UQ_komposisi UNIQUE (id_produk, id_item),
     CONSTRAINT CK_komposisi_jumlah CHECK (jumlah_per_porsi > 0),
@@ -114,6 +115,10 @@ CREATE TABLE dbo.komposisi_paket (
     CONSTRAINT FK_komposisi_item   FOREIGN KEY (id_item)   REFERENCES dbo.item_inventaris(id_item) ON DELETE NO ACTION
 );
 END;
+GO
+IF COL_LENGTH(N'dbo.komposisi_paket', N'aktif') IS NULL
+    ALTER TABLE dbo.komposisi_paket ADD aktif BIT NOT NULL
+        CONSTRAINT DF_komposisi_paket_aktif DEFAULT 1;
 GO
 
 -- 1.5 pesanan
@@ -419,11 +424,16 @@ CREATE TABLE dbo.produk_grup_addon (
     id_produk     INT     NOT NULL,
     id_grup_addon INT     NOT NULL,
     urutan        TINYINT NOT NULL CONSTRAINT DF_produk_grup_addon_urutan DEFAULT 0,
+    aktif         BIT     NOT NULL CONSTRAINT DF_produk_grup_addon_aktif DEFAULT 1,
     CONSTRAINT PK_produk_grup_addon PRIMARY KEY CLUSTERED (id_produk, id_grup_addon),
     CONSTRAINT FK_pga_produk FOREIGN KEY (id_produk)     REFERENCES dbo.produk(id_produk)         ON DELETE NO ACTION,
     CONSTRAINT FK_pga_grup   FOREIGN KEY (id_grup_addon) REFERENCES dbo.grup_addon(id_grup_addon) ON DELETE NO ACTION
 );
 END;
+GO
+IF COL_LENGTH(N'dbo.produk_grup_addon', N'aktif') IS NULL
+    ALTER TABLE dbo.produk_grup_addon ADD aktif BIT NOT NULL
+        CONSTRAINT DF_produk_grup_addon_aktif DEFAULT 1;
 GO
 
 -- 2.4 komposisi_addon
@@ -434,6 +444,7 @@ CREATE TABLE dbo.komposisi_addon (
     id_opsi            INT               NOT NULL,
     id_item            INT               NOT NULL,
     jumlah_per_porsi   DECIMAL(10,3)     NOT NULL,
+    aktif              BIT               NOT NULL CONSTRAINT DF_komposisi_addon_aktif DEFAULT 1,
     CONSTRAINT PK_komposisi_addon PRIMARY KEY CLUSTERED (id_komposisi_addon),
     CONSTRAINT FK_komposisi_addon_opsi FOREIGN KEY (id_opsi) REFERENCES dbo.opsi_addon(id_opsi)      ON DELETE NO ACTION,
     CONSTRAINT FK_komposisi_addon_item FOREIGN KEY (id_item) REFERENCES dbo.item_inventaris(id_item) ON DELETE NO ACTION,
@@ -441,6 +452,10 @@ CREATE TABLE dbo.komposisi_addon (
     CONSTRAINT CK_komposisi_addon_jumlah CHECK (jumlah_per_porsi > 0)
 );
 END;
+GO
+IF COL_LENGTH(N'dbo.komposisi_addon', N'aktif') IS NULL
+    ALTER TABLE dbo.komposisi_addon ADD aktif BIT NOT NULL
+        CONSTRAINT DF_komposisi_addon_aktif DEFAULT 1;
 GO
 
 -- 2.5 detail_pesanan_addon
@@ -599,14 +614,14 @@ FROM (
     SELECT p.tanggal_acara, kp.id_item, CAST(d.jumlah_porsi * kp.jumlah_per_porsi AS DECIMAL(12,3)) AS jumlah
     FROM dbo.pesanan p
     JOIN dbo.detail_pesanan d  ON d.id_pesanan = p.id_pesanan
-    JOIN dbo.komposisi_paket kp ON kp.id_produk = d.id_produk
+    JOIN dbo.komposisi_paket kp ON kp.id_produk = d.id_produk AND kp.aktif = 1
     WHERE p.status_pesanan = 'PESANAN_BARU'
     UNION ALL
     SELECT p.tanggal_acara, ka.id_item, CAST(d.jumlah_porsi * ka.jumlah_per_porsi AS DECIMAL(12,3)) AS jumlah
     FROM dbo.pesanan p
     JOIN dbo.detail_pesanan d          ON d.id_pesanan = p.id_pesanan
     JOIN dbo.detail_pesanan_addon dpa  ON dpa.id_detail = d.id_detail
-    JOIN dbo.komposisi_addon ka        ON ka.id_opsi = dpa.id_opsi
+    JOIN dbo.komposisi_addon ka        ON ka.id_opsi = dpa.id_opsi AND ka.aktif = 1
     WHERE p.status_pesanan = 'PESANAN_BARU'
 ) AS k
 JOIN dbo.item_inventaris i ON i.id_item = k.id_item
@@ -625,14 +640,14 @@ FROM (
     SELECT p.tanggal_acara, kp.id_item, CAST(d.jumlah_porsi * kp.jumlah_per_porsi AS DECIMAL(12,3)) AS jumlah
     FROM dbo.pesanan p
     JOIN dbo.detail_pesanan d  ON d.id_pesanan = p.id_pesanan
-    JOIN dbo.komposisi_paket kp ON kp.id_produk = d.id_produk
+    JOIN dbo.komposisi_paket kp ON kp.id_produk = d.id_produk AND kp.aktif = 1
     WHERE p.status_pesanan = 'MENUNGGU_DP'
     UNION ALL
     SELECT p.tanggal_acara, ka.id_item, CAST(d.jumlah_porsi * ka.jumlah_per_porsi AS DECIMAL(12,3)) AS jumlah
     FROM dbo.pesanan p
     JOIN dbo.detail_pesanan d          ON d.id_pesanan = p.id_pesanan
     JOIN dbo.detail_pesanan_addon dpa  ON dpa.id_detail = d.id_detail
-    JOIN dbo.komposisi_addon ka        ON ka.id_opsi = dpa.id_opsi
+    JOIN dbo.komposisi_addon ka        ON ka.id_opsi = dpa.id_opsi AND ka.aktif = 1
     WHERE p.status_pesanan = 'MENUNGGU_DP'
 ) AS k
 JOIN dbo.item_inventaris i ON i.id_item = k.id_item
@@ -677,7 +692,7 @@ FROM dbo.produk p
 JOIN dbo.produk_grup_addon pg ON pg.id_produk = p.id_produk
 JOIN dbo.grup_addon g         ON g.id_grup_addon = pg.id_grup_addon AND g.aktif = 1
 JOIN dbo.opsi_addon o         ON o.id_grup_addon = g.id_grup_addon AND o.aktif = 1
-WHERE p.aktif = 1;
+WHERE p.aktif = 1 AND pg.aktif = 1;
 GO
 
 /* =====================================================================
@@ -742,47 +757,25 @@ BEGIN
 END;
 GO
 
--- 6.5 produk: tolak DELETE fisik jika pernah dipesan (BR-22)
+-- 6.5 produk: semua penghapusan fisik ditolak; gunakan aktif = 0 (BR-22)
 CREATE OR ALTER TRIGGER dbo.trg_produk_no_delete
 ON dbo.produk
 INSTEAD OF DELETE
 AS
 BEGIN
     SET NOCOUNT ON;
-    IF EXISTS (
-        SELECT 1
-        FROM deleted d
-        INNER JOIN dbo.detail_pesanan dp ON dp.id_produk = d.id_produk
-    )
-    BEGIN
-        ;THROW 51003, 'Produk yang pernah dipesan tidak boleh dihapus fisik, gunakan aktif = 0 (BR-22).', 1;
-    END
-
-    DELETE FROM dbo.produk_grup_addon WHERE id_produk IN (SELECT id_produk FROM deleted);
-    DELETE FROM dbo.komposisi_paket   WHERE id_produk IN (SELECT id_produk FROM deleted);
-    DELETE FROM dbo.produk            WHERE id_produk IN (SELECT id_produk FROM deleted);
+    ;THROW 51003, 'Produk tidak boleh dihapus fisik; gunakan aktif = 0 (BR-22).', 1;
 END;
 GO
 
--- 6.6 item_inventaris: tolak DELETE fisik jika dipakai di komposisi / mutasi (BR-38)
+-- 6.6 item_inventaris: semua penghapusan fisik ditolak; gunakan aktif = 0 (BR-38)
 CREATE OR ALTER TRIGGER dbo.trg_item_no_delete
 ON dbo.item_inventaris
 INSTEAD OF DELETE
 AS
 BEGIN
     SET NOCOUNT ON;
-    IF EXISTS (
-        SELECT 1
-        FROM deleted d
-        WHERE EXISTS (SELECT 1 FROM dbo.komposisi_paket k WHERE k.id_item = d.id_item)
-           OR EXISTS (SELECT 1 FROM dbo.komposisi_addon ka WHERE ka.id_item = d.id_item)
-           OR EXISTS (SELECT 1 FROM dbo.mutasi_stok m WHERE m.id_item = d.id_item)
-    )
-    BEGIN
-        ;THROW 51004, 'Item sedang dipakai di komposisi atau riwayat mutasi; nonaktifkan saja dengan aktif = 0 (BR-38).', 1;
-    END
-
-    DELETE FROM dbo.item_inventaris WHERE id_item IN (SELECT id_item FROM deleted);
+    ;THROW 51004, 'Item inventaris tidak boleh dihapus fisik; gunakan aktif = 0 (BR-38).', 1;
 END;
 GO
 
@@ -920,7 +913,7 @@ GO
 -- 7.4 Audit produk_grup_addon
 CREATE OR ALTER TRIGGER dbo.trg_produk_grup_addon_audit
 ON dbo.produk_grup_addon
-AFTER INSERT, DELETE
+AFTER INSERT, UPDATE, DELETE
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -929,13 +922,17 @@ BEGIN
 
     INSERT INTO dbo.log_aktivitas (id_pengguna, aksi, entitas, id_entitas, data_lama, data_baru, alamat_ip)
     SELECT @aktor, N'PRODUK_ADDON_PASANG', N'Produk', CAST(i.id_produk AS NVARCHAR(50)), NULL,
-           (SELECT i.id_grup_addon, i.urutan FOR JSON PATH, WITHOUT_ARRAY_WRAPPER), @ip
-    FROM inserted i;
+           (SELECT i.id_grup_addon, i.urutan, i.aktif FOR JSON PATH, WITHOUT_ARRAY_WRAPPER), @ip
+    FROM inserted i
+    LEFT JOIN deleted d ON d.id_produk = i.id_produk AND d.id_grup_addon = i.id_grup_addon
+    WHERE d.id_produk IS NULL OR (d.aktif = 0 AND i.aktif = 1);
 
     INSERT INTO dbo.log_aktivitas (id_pengguna, aksi, entitas, id_entitas, data_lama, data_baru, alamat_ip)
     SELECT @aktor, N'PRODUK_ADDON_LEPAS', N'Produk', CAST(d.id_produk AS NVARCHAR(50)),
-           (SELECT d.id_grup_addon, d.urutan FOR JSON PATH, WITHOUT_ARRAY_WRAPPER), NULL, @ip
-    FROM deleted d;
+           (SELECT d.id_grup_addon, d.urutan, d.aktif FOR JSON PATH, WITHOUT_ARRAY_WRAPPER), NULL, @ip
+    FROM deleted d
+    LEFT JOIN inserted i ON i.id_produk = d.id_produk AND i.id_grup_addon = d.id_grup_addon
+    WHERE i.id_produk IS NULL OR (d.aktif = 1 AND i.aktif = 0);
 END;
 GO
 

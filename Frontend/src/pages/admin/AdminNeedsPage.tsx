@@ -30,7 +30,13 @@ interface NeedRow {
 }
 
 export const AdminNeedsPage: React.FC = () => {
-  const { orders, products, inventory, pushToast } = useApp();
+  const {
+    orders,
+    inventory,
+    computeOrderInventoryNeeds,
+    logOpenStockInput,
+    pushToast,
+  } = useApp();
   const navigate = useNavigate();
 
   const [selectedDate, setSelectedDate] = useState(() => getTodayWibDate());
@@ -45,17 +51,11 @@ export const AdminNeedsPage: React.FC = () => {
 
     const map = new Map<number, number>();
     for (const o of matchingOrders) {
-      for (const line of o.items) {
-        const prod = products.find((p) => p.id === line.produkId);
-        if (!prod) continue;
-        for (const comp of prod.komposisi) {
-          const prev = map.get(comp.itemId) ?? 0;
-          map.set(
-            comp.itemId,
-            Number((prev + comp.jumlahPerPorsi * line.jumlahPorsi).toFixed(3))
-          );
-        }
-      }
+      const orderNeeds = computeOrderInventoryNeeds(o);
+      orderNeeds.forEach((qty, itemId) => {
+        const prev = map.get(itemId) ?? 0;
+        map.set(itemId, Number((prev + qty).toFixed(3)));
+      });
     }
 
     const rows: NeedRow[] = [];
@@ -80,13 +80,13 @@ export const AdminNeedsPage: React.FC = () => {
   const activeNeeds = useMemo(
     () => computeNeedsForStatus('Pesanan Baru'),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [orders, products, inventory, selectedDate, lastCalculatedAt]
+    [orders, computeOrderInventoryNeeds, inventory, selectedDate, lastCalculatedAt]
   );
 
   const potentialNeeds = useMemo(
     () => computeNeedsForStatus('Menunggu DP'),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [orders, products, inventory, selectedDate, lastCalculatedAt]
+    [orders, computeOrderInventoryNeeds, inventory, selectedDate, lastCalculatedAt]
   );
 
   const shoppingList = useMemo(
@@ -112,7 +112,10 @@ export const AdminNeedsPage: React.FC = () => {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => navigate('/admin/stok')}
+            onClick={async () => {
+              await logOpenStockInput();
+              navigate('/admin/stok');
+            }}
           >
             <Boxes className="h-4 w-4" aria-hidden="true" />
             Input Stok Baru
@@ -183,21 +186,21 @@ export const AdminNeedsPage: React.FC = () => {
               <tbody className="divide-y divide-[#EEF2EC]">
                 {activeNeeds.rows.map((r) => (
                   <tr key={r.itemId}>
-                    <td className="px-4 py-3 font-semibold text-[#243128]">
+                    <td className="px-4 py-3 font-semibold text-[#1D2820]">
                       {r.nama}
                     </td>
-                    <td className="px-4 py-3 text-xs text-[#55645A]">
+                    <td className="px-4 py-3 text-xs text-[#525E54]">
                       {r.tipe}
                     </td>
                     <td className="px-4 py-3 text-xs">{r.satuan}</td>
-                    <td className="px-4 py-3 text-right font-semibold">
+                    <td className="px-4 py-3 text-right font-semibold tabular-nums">
                       {formatStockNumber(r.kebutuhan)}
                     </td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="px-4 py-3 text-right tabular-nums">
                       {formatStockNumber(r.stokTersedia)}
                     </td>
                     <td
-                      className={`px-4 py-3 text-right font-bold ${
+                      className={`px-4 py-3 text-right font-bold tabular-nums ${
                         r.kekurangan > 0 ? 'text-[#B42318]' : 'text-[#137333]'
                       }`}
                     >

@@ -78,12 +78,17 @@ export const OrderStatusPage: React.FC = () => {
     !hasPendingPelunasan &&
     !(order.statusPembayaran === 'Menunggu Verifikasi' && hasPendingDp);
 
+  const dpPercentSnapshot =
+    order.totalHarga > 0
+      ? Math.round((order.dpMinimumNota / order.totalHarga) * 100)
+      : null;
+
   return (
     <CustomerLayout>
-      <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 space-y-6">
+      <div className="animate-fade-up mx-auto max-w-5xl px-4 py-8 sm:px-6 space-y-6">
         <Link
           to="/cek-pesanan"
-          className="inline-flex items-center gap-2 text-sm font-semibold text-[#245C3D] hover:underline"
+          className="inline-flex items-center gap-2 text-sm font-semibold text-[#205236] hover:underline"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           Kembali ke Cek Pesanan
@@ -91,14 +96,14 @@ export const OrderStatusPage: React.FC = () => {
 
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <p className="text-xs font-semibold text-[#55645A]">
+            <p className="eyebrow-label text-[#205236]">
               Status Pesanan &amp; Pembayaran
             </p>
-            <h1 className="font-brand text-2xl font-bold text-[#243128] sm:text-3xl">
-              Pesanan {order.kodePesanan}
+            <h1 className="font-brand mt-1 text-2xl font-bold tracking-tight text-[#1D2820] sm:text-3xl">
+              Pesanan <span className="code-reference">{order.kodePesanan}</span>
             </h1>
-            <p className="mt-1 text-xs text-[#55645A]">
-              Nota: {order.nomorNota} • Dibuat{' '}
+            <p className="mt-1 text-xs text-[#525E54] tabular-nums">
+              Nota: <span className="code-reference font-semibold text-[#1D2820]">{order.nomorNota}</span> • Dibuat{' '}
               {formatTanggalWaktuWib(order.dibuatPada)}
             </p>
           </div>
@@ -168,13 +173,13 @@ export const OrderStatusPage: React.FC = () => {
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Left: Production Timeline */}
           <div className="lg:col-span-7 space-y-6">
-            <section className="rounded-2xl border border-[#DCE5DA] bg-white p-6">
-              <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b border-[#EEF2EC] pb-4">
+            <section className="card-editorial rounded-2xl p-6">
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b border-[#EFECE4] pb-4">
                 <div>
-                  <h2 className="text-base font-bold text-[#243128]">
+                  <h2 className="font-brand text-lg font-semibold text-[#1D2820]">
                     Proses Pesanan
                   </h2>
-                  <p className="text-xs text-[#55645A]">
+                  <p className="text-xs text-[#525E54]">
                     Tahapan produksi terpisah dari status verifikasi pembayaran.
                   </p>
                 </div>
@@ -185,12 +190,12 @@ export const OrderStatusPage: React.FC = () => {
             </section>
 
             {/* Payment History */}
-            <section className="rounded-2xl border border-[#DCE5DA] bg-white p-6">
-              <h2 className="text-base font-bold text-[#243128]">
+            <section className="card-editorial rounded-2xl p-6">
+              <h2 className="font-brand text-lg font-semibold text-[#1D2820]">
                 Riwayat Pembayaran
               </h2>
               {orderPayments.length === 0 ? (
-                <p className="mt-3 text-sm text-[#55645A]">
+                <p className="mt-3 text-sm text-[#525E54]">
                   Belum ada bukti pembayaran yang diunggah.
                 </p>
               ) : (
@@ -198,13 +203,13 @@ export const OrderStatusPage: React.FC = () => {
                   {orderPayments.map((p) => (
                     <div
                       key={p.id}
-                      className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-[#EEF2EC] bg-[#F5F7F4] p-4"
+                      className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-[#DFDBD0] bg-[#F4F2EC] p-4"
                     >
                       <div>
-                        <p className="text-sm font-bold text-[#243128]">
+                        <p className="text-sm font-bold text-[#1D2820]">
                           {p.jenis} • {p.metode}
                         </p>
-                        <p className="text-xs text-[#55645A]">
+                        <p className="text-xs text-[#525E54] tabular-nums">
                           Diunggah: {formatTanggalWaktuWib(p.waktuUnggah)}
                         </p>
                         {p.alasanPenolakan && (
@@ -214,7 +219,7 @@ export const OrderStatusPage: React.FC = () => {
                         )}
                       </div>
                       <div className="text-right space-y-1">
-                        <p className="text-sm font-bold text-[#243128]">
+                        <p className="text-sm font-bold text-[#1D2820] tabular-price">
                           {formatRupiah(p.nominal)}
                         </p>
                         <PaymentRecordBadge status={p.status} />
@@ -228,8 +233,8 @@ export const OrderStatusPage: React.FC = () => {
 
           {/* Right: Summary & Payment Status */}
           <div className="lg:col-span-5 space-y-6">
-            <section className="rounded-2xl border border-[#DCE5DA] bg-white p-6 space-y-4">
-              <h2 className="text-base font-bold text-[#243128]">
+            <section className="card-editorial rounded-2xl p-6 space-y-4">
+              <h2 className="font-brand text-lg font-semibold text-[#1D2820]">
                 Status Pembayaran &amp; Saldo
               </h2>
               <PaymentStatusBadge
@@ -237,59 +242,87 @@ export const OrderStatusPage: React.FC = () => {
                 hasPendingPelunasan={hasPendingPelunasan}
               />
 
-              <div className="space-y-2 rounded-xl bg-[#F5F7F4] p-4 text-sm">
+              <div className="space-y-2 rounded-xl bg-[#F4F2EC] p-4 text-sm">
                 <div className="flex justify-between">
-                  <span className="text-[#55645A]">Total Tagihan</span>
-                  <span className="font-bold">
+                  <span className="text-[#525E54]">Total Tagihan</span>
+                  <span className="font-bold text-[#1D2820] tabular-price">
                     {formatRupiah(order.totalHarga)}
                   </span>
                 </div>
+                <div className="flex justify-between text-xs text-[#525E54] tabular-price">
+                  <span>
+                    Nominal DP Minimum
+                    {dpPercentSnapshot !== null ? ` (${dpPercentSnapshot}%)` : ''}
+                  </span>
+                  <span className="font-semibold text-[#1D2820]">
+                    {formatRupiah(order.dpMinimumNota)}
+                  </span>
+                </div>
                 <div className="flex justify-between">
-                  <span className="text-[#55645A]">Sudah Diterima</span>
-                  <span className="font-semibold text-[#137333]">
+                  <span className="text-[#525E54]">Sudah Diterima</span>
+                  <span className="font-semibold text-[#137333] tabular-price">
                     {formatRupiah(paidAmount)}
                   </span>
                 </div>
-                <div className="flex justify-between border-t border-[#DCE5DA] pt-2 font-bold text-[#245C3D]">
+                <div className="flex justify-between border-t border-[#DFDBD0] pt-2 font-bold text-[#205236] tabular-price">
                   <span>Sisa Pembayaran Saat Ini</span>
                   <span>{formatRupiah(sisaSaatIni)}</span>
                 </div>
               </div>
             </section>
 
-            <section className="rounded-2xl border border-[#DCE5DA] bg-white p-6 space-y-3 text-sm">
-              <h2 className="text-base font-bold text-[#243128]">
+            <section className="card-editorial rounded-2xl p-6 space-y-3 text-sm">
+              <h2 className="font-brand text-lg font-semibold text-[#1D2820]">
                 Ringkasan Pesanan
               </h2>
               <div>
-                <p className="text-xs text-[#55645A]">Pemesan</p>
-                <p className="font-semibold text-[#243128]">
+                <p className="text-xs text-[#525E54]">Pemesan</p>
+                <p className="font-semibold text-[#1D2820] tabular-nums">
                   {order.namaPelanggan} ({order.noKontak})
                 </p>
               </div>
               <div>
-                <p className="text-xs text-[#55645A]">Jadwal Acara / Pengambilan</p>
-                <p className="font-semibold text-[#243128]">
+                <p className="text-xs text-[#525E54]">Jadwal Acara / Pengambilan</p>
+                <p className="font-semibold text-[#1D2820] tabular-nums">
                   {formatTanggalIndonesia(order.tanggalAcara, true)} •{' '}
                   {formatWaktuWib(order.waktuAcara)}
                 </p>
               </div>
-              <div className="border-t border-[#EEF2EC] pt-3 space-y-2">
+              <div className="border-t border-[#EFECE4] pt-3 space-y-3">
                 {order.items.map((item, idx) => (
-                  <div key={idx} className="flex justify-between gap-2">
-                    <span>
-                      {item.namaProduk} ({item.jumlahPorsi} porsi)
-                    </span>
-                    <span className="font-semibold">
-                      {formatRupiah(item.subtotal)}
-                    </span>
+                  <div key={item.idDetail ?? idx} className="space-y-1">
+                    <div className="flex justify-between gap-2">
+                      <span className="font-medium text-[#1D2820] tabular-nums">
+                        {item.namaProduk} ({item.jumlahPorsi} porsi)
+                      </span>
+                      <span className="font-semibold text-[#1D2820] tabular-price shrink-0">
+                        {formatRupiah(item.subtotal)}
+                      </span>
+                    </div>
+                    {item.addons && item.addons.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {item.addons.map((addon) => (
+                          <span
+                            key={addon.id_opsi}
+                            className="inline-flex items-center gap-1 rounded-md border border-[#DFDBD0] bg-[#FBF9F5] px-2 py-0.5 text-[11px] font-medium text-[#525E54] tabular-price"
+                          >
+                            <span>{addon.nama_opsi}</span>
+                            {addon.harga_tambahan > 0 && (
+                              <span className="font-semibold text-[#205236]">
+                                +{formatRupiah(addon.harga_tambahan)}
+                              </span>
+                            )}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
               {order.catatan && (
-                <div className="border-t border-[#EEF2EC] pt-3">
-                  <p className="text-xs text-[#55645A]">Catatan</p>
-                  <p className="mt-0.5 text-xs text-[#243128]">{order.catatan}</p>
+                <div className="border-t border-[#EFECE4] pt-3">
+                  <p className="text-xs text-[#525E54]">Catatan</p>
+                  <p className="mt-0.5 text-xs text-[#1D2820]">{order.catatan}</p>
                 </div>
               )}
             </section>

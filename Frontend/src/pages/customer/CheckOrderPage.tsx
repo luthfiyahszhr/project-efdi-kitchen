@@ -62,12 +62,74 @@ export const CheckOrderPage: React.FC = () => {
 
   return (
     <CustomerLayout>
-      <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 space-y-8">
-        <div className="mx-auto max-w-xl rounded-2xl border border-[#DCE5DA] bg-white p-6 shadow-xs sm:p-8">
-          <h1 className="font-brand text-2xl font-bold text-[#243128] sm:text-3xl">
-            Cek Status Pesanan
+      <div className="animate-fade-up mx-auto max-w-4xl px-4 py-8 sm:px-6 space-y-8">
+        {/* Helpful list of logged-in user's orders placed first for quick access */}
+        {myOrders.length > 0 && (
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-brand text-lg font-semibold text-[#1D2820]">
+                {currentUser?.role === 'Customer'
+                  ? 'Pesanan Aktif & Riwayat Anda'
+                  : 'Daftar Pesanan Terbaru (Akses Pengelola)'}
+              </h2>
+              <span className="text-xs text-[#525E54]">
+                Klik kartu pesanan untuk langsung membuka status &amp; unggah bukti
+              </span>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {myOrders.map((o) => {
+                const pendingPel = payments.some(
+                  (p) =>
+                    p.pesananId === o.id &&
+                    p.jenis === 'Pelunasan' &&
+                    p.status === 'Menunggu Verifikasi'
+                );
+                return (
+                  <button
+                    key={o.id}
+                    type="button"
+                    onClick={() => navigate(`/pesanan/${o.kodePesanan}`)}
+                    className="card-editorial flex flex-col justify-between gap-3 rounded-2xl p-4 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-[#205236]/60 cursor-pointer"
+                  >
+                    <div className="flex items-start justify-between gap-2 w-full">
+                      <div>
+                        <p className="code-reference text-sm font-bold text-[#205236]">
+                          {o.kodePesanan}
+                        </p>
+                        <p className="text-xs text-[#525E54]">
+                          {formatTanggalIndonesia(o.tanggalAcara)} •{' '}
+                          {o.namaPelanggan}
+                        </p>
+                      </div>
+                      <ArrowRight
+                        className="h-4 w-4 text-[#205236]"
+                        aria-hidden="true"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+                      <div className="flex flex-wrap gap-1.5">
+                        <OrderStatusBadge status={o.statusPesanan} />
+                        <PaymentStatusBadge
+                          status={o.statusPembayaran}
+                          hasPendingPelunasan={pendingPel}
+                        />
+                      </div>
+                      <span className="text-sm font-bold text-[#1D2820] tabular-price">
+                        {formatRupiah(o.totalHarga)}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        <div className="card-editorial mx-auto max-w-xl rounded-2xl p-6 sm:p-8">
+          <h1 className="font-brand text-2xl font-bold tracking-tight text-[#1D2820] sm:text-3xl">
+            Cek Status Pesanan dengan Kode
           </h1>
-          <p className="mt-1.5 text-sm text-[#55645A]">
+          <p className="mt-1.5 text-sm text-[#525E54]">
             Masukkan kode pesanan dan nomor kontak yang digunakan saat memesan.
           </p>
 
@@ -89,6 +151,7 @@ export const CheckOrderPage: React.FC = () => {
               placeholder="Contoh: EFD-A7K9P2"
               value={kodePesanan}
               onChange={(e) => setKodePesanan(e.target.value)}
+              className="code-reference uppercase"
             />
 
             <Input
@@ -98,6 +161,7 @@ export const CheckOrderPage: React.FC = () => {
               placeholder="Contoh: 081234567890"
               value={noKontak}
               onChange={(e) => setNoKontak(e.target.value)}
+              className="tabular-nums"
             />
 
             <Button type="submit" variant="primary" className="w-full">
@@ -106,63 +170,6 @@ export const CheckOrderPage: React.FC = () => {
             </Button>
           </form>
         </div>
-
-        {/* Helpful list of logged-in user's orders */}
-        {myOrders.length > 0 && (
-          <section className="space-y-3">
-            <h2 className="text-base font-bold text-[#243128]">
-              {currentUser?.role === 'Customer'
-                ? 'Pesanan Anda'
-                : 'Contoh Pesanan Terbaru (Akses Pengelola)'}
-            </h2>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {myOrders.map((o) => {
-                const pendingPel = payments.some(
-                  (p) =>
-                    p.pesananId === o.id &&
-                    p.jenis === 'Pelunasan' &&
-                    p.status === 'Menunggu Verifikasi'
-                );
-                return (
-                  <button
-                    key={o.id}
-                    type="button"
-                    onClick={() => navigate(`/pesanan/${o.kodePesanan}`)}
-                    className="flex flex-col justify-between gap-3 rounded-2xl border border-[#DCE5DA] bg-white p-4 text-left transition-colors hover:border-[#245C3D] hover:bg-[#F5F7F4] cursor-pointer"
-                  >
-                    <div className="flex items-start justify-between gap-2 w-full">
-                      <div>
-                        <p className="font-mono text-sm font-bold text-[#245C3D]">
-                          {o.kodePesanan}
-                        </p>
-                        <p className="text-xs text-[#55645A]">
-                          {formatTanggalIndonesia(o.tanggalAcara)} •{' '}
-                          {o.namaPelanggan}
-                        </p>
-                      </div>
-                      <ArrowRight
-                        className="h-4 w-4 text-[#55645A]"
-                        aria-hidden="true"
-                      />
-                    </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2 w-full">
-                      <div className="flex flex-wrap gap-1.5">
-                        <OrderStatusBadge status={o.statusPesanan} />
-                        <PaymentStatusBadge
-                          status={o.statusPembayaran}
-                          hasPendingPelunasan={pendingPel}
-                        />
-                      </div>
-                      <span className="text-sm font-bold text-[#243128]">
-                        {formatRupiah(o.totalHarga)}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-        )}
       </div>
     </CustomerLayout>
   );

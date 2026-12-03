@@ -5,6 +5,8 @@ import { uploadProduct } from '../middlewares/upload';
 import { validateBody, positiveId, parseMultipartData, validateUploadedImage } from '../middlewares/validate';
 import {
   activeProductSchema,
+  addonGroupSearchSchema, addonGroupFormSchema, addonOptionSearchSchema, addonOptionFormSchema,
+  productAddonAttachSchema, productAddonDetachSchema, auditLogSearchSchema, inventoryUpdateSchema,
   cashPaymentSchema,
   customerSearchSchema,
   emptyBodySchema,
@@ -65,5 +67,18 @@ router.post('/laporan/rekap', validateBody(reportSchema, (paths) => (
 
 router.post('/customer/cari', lookupRateLimit, validateBody(customerSearchSchema), ctrl.searchCustomers);
 router.post('/customer/:id_pengguna/reset-password', positiveId, validateBody(resetCustomerPasswordSchema, 'ERR-VAL-01'), ctrl.resetCustomerPassword);
+
+router.post('/grup-addon/cari', validateBody(addonGroupSearchSchema), ctrl.searchAddonGroups);
+router.post('/grup-addon', validateBody(addonGroupFormSchema), ctrl.createAddonGroup);
+router.put('/grup-addon/:id_grup_addon', positiveId, validateBody(addonGroupFormSchema), ctrl.updateAddonGroup);
+router.post('/opsi-addon/cari', validateBody(addonOptionSearchSchema), ctrl.searchAddonOptions);
+router.post('/opsi-addon', validateBody(addonOptionFormSchema), ctrl.createAddonOption);
+router.put('/opsi-addon/:id_opsi', positiveId, validateBody(addonOptionFormSchema), ctrl.updateAddonOption);
+router.post('/produk/:id_produk/grup-addon', positiveId, validateBody(productAddonAttachSchema), ctrl.attachAddonGroup);
+router.patch('/produk/:id_produk/grup-addon', positiveId, validateBody(productAddonDetachSchema), ctrl.detachAddonGroup);
+router.post('/pesanan/:id_pesanan/detail', positiveId, validateBody(emptyBodySchema), ctrl.orderDetail);
+router.put('/item/:id_item', positiveId, validateBody(inventoryUpdateSchema), ctrl.updateInventoryItem);
+router.patch('/item/:id_item/aktif', positiveId, validateBody(activeProductSchema), ctrl.setInventoryItemActive);
+router.post('/audit-log', authorize('Owner'), validateBody(auditLogSearchSchema), ctrl.auditLog);
 
 export default router;

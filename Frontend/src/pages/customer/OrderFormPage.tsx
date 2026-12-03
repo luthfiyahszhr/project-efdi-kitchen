@@ -1,13 +1,15 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
+  Layers,
   Plus,
   ShoppingBag,
   Trash2,
 } from 'lucide-react';
 import { CustomerLayout } from '../../components/layout/CustomerLayout';
 import { StoreStatusBanner } from '../../components/ui/Badges';
+import { ProductPhoto } from '../../components/ui/DataDisplay';
 import {
   Button,
   DatePicker,
@@ -17,7 +19,7 @@ import {
   TimePicker,
 } from '../../components/ui/FormControls';
 import { useApp } from '../../context/AppContext';
-import type { OrderChannel } from '../../types/domain';
+import type { MenuAddonGroup, OrderChannel, Product } from '../../types/domain';
 import {
   addDaysIso,
   formatRupiah,
@@ -30,12 +32,29 @@ interface LineDraft {
   rowKey: string;
   produkId: number;
   jumlahPorsi: string;
+  opsiAddonIds: number[];
+}
+
+function getDefaultAddonIdsForProduct(product?: Product): number[] {
+  if (!product?.grupAddOn || product.grupAddOn.length === 0) return [];
+  const defaults: number[] = [];
+  for (const group of product.grupAddOn) {
+    const flagged = group.opsi.filter((o) => o.is_default);
+    const maxSlice = group.maks_pilih ?? undefined;
+    if (flagged.length > 0) {
+      defaults.push(...flagged.slice(0, maxSlice).map((o) => o.id_opsi));
+    } else if (group.min_pilih > 0 && group.opsi.length > 0) {
+      defaults.push(...group.opsi.slice(0, group.min_pilih).map((o) => o.id_opsi));
+    }
+  }
+  return defaults;
 }
 
 export const OrderFormPage: React.FC = () => {
   const {
     currentUser,
     products,
+    persenDp,
     effectiveStoreStatus,
     orderDraft,
     setOrderDraft,
@@ -43,6 +62,7 @@ export const OrderFormPage: React.FC = () => {
   } = useApp();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const rowSeqRef = useRef(1);
 
   const isStaff =
     currentUser?.role === 'Admin' || currentUser?.role === 'Owner';
@@ -67,11 +87,7 @@ export const OrderFormPage: React.FC = () => {
       ? currentUser.namaLengkap
       : ''
   );
-  const [noKontak, setNoKontak] = useState(() =>
-    initialChannel === 'Online' && currentUser?.role === 'Customer'
-      ? '081234567890'
-      : ''
-  );
+  const [noKontak, setNoKontak] = useState('');
   const [tanggalAcara, setTanggalAcara] = useState(() =>
     initialChannel === 'Datang Langsung' ? todayWib : tomorrowWib
   );
@@ -80,32 +96,72 @@ export const OrderFormPage: React.FC = () => {
 
   const [rows, setRows] = useState<LineDraft[]>(() => {
     if (orderDraft?.items && orderDraft.items.length > 0) {
-      return orderDraft.items.map((it, idx) => ({
-        rowKey: `row-${idx}-${Date.now()}`,
-        produkId: it.produkId,
-        jumlahPorsi: String(it.jumlahPorsi),
-      }));
+      return orderDraft.items.map((it, idx) => {
+        const prod = activeProducts.find((p) => p.id === it.produkId);
+        const initialAddons =
+          it.opsiAddonIds && it.opsiAddonIds.length > 0
+            ? it.opsiAddonIds
+            : getDefaultAddonIdsForProduct(prod);
+        return {
+          rowKey: `row-init-${idx}`,
+          produkId: it.produkId,
+          jumlahPorsi: String(it.jumlahPorsi),
+          opsiAddonIds: initialAddons,
+        };
+      });
     }
+    const firstProd = activeProducts[0];
     return [
       {
-        rowKey: `row-0-${Date.now()}`,
-        produkId: activeProducts[0]?.id ?? 1,
+        rowKey: 'row-init-0',
+        produkId: firstProd?.id ?? 1,
         jumlahPorsi: '20',
+        opsiAddonIds: getDefaultAddonIdsForProduct(firstProd),
       },
     ];
   });
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const parsedLines = useMemo(() => {
     return rows.map((r) => {
-      const prod = activeProducts.find((p) => p.id === Number(r.produkId));
+      const prod =
+        activeProducts.find((p) => p.id === Number(r.produkId)) ?? activeProducts[0];
+      const effectiveProdukId = prod?.id ?? Number(r.produkId);
+      const effectiveAddonIds =
+        r.opsiAddonIds.length > 0
+          ? r.opsiAddonIds
+          : getDefaultAddonIdsForProduct(prod);
+      const selectedSet = new Set(effectiveAddonIds);
+      const selectedAddons: Array<{ id_opsi: number; nama_opsi: string; harga_tambahan: number }> = [];
+      let addonPerPorsi = 0;
+      if (prod?.grupAddOn) {
+        for (const g of prod.grupAddOn) {
+          for (const o of g.opsi) {
+            if (selectedSet.has(o.id_opsi)) {
+              selectedAddons.push({
+                id_opsi: o.id_opsi,
+                nama_opsi: o.nama_opsi,
+                harga_tambahan: o.harga_tambahan,
+              });
+              addonPerPorsi += o.harga_tambahan;
+            }
+          }
+        }
+      }
       const qty = Number(r.jumlahPorsi);
       const validQty = Number.isInteger(qty) && qty >= 1 ? qty : 0;
-      const subtotal = prod ? prod.hargaPerPorsi * validQty : 0;
+      const unitPrice = prod ? prod.hargaPerPorsi + addonPerPorsi : 0;
+      const subtotal = unitPrice * validQty;
       return {
         ...r,
+        produkId: effectiveProdukId,
+        effectiveAddonIds,
+        selectedAddons,
+        addonPerPorsi,
+        unitPrice,
         prod,
         qty: validQty,
         subtotal,
@@ -117,20 +173,59 @@ export const OrderFormPage: React.FC = () => {
     () => parsedLines.reduce((sum, l) => sum + l.subtotal, 0),
     [parsedLines]
   );
-  const dpMinimum = Math.ceil(totalHarga * 0.5);
+  const dpMinimum = Math.ceil(totalHarga * (persenDp / 100));
 
   const addRow = () => {
-    const unused = activeProducts.find(
-      (p) => !rows.some((r) => r.produkId === p.id)
-    );
+    const unused =
+      activeProducts.find((p) => !rows.some((r) => r.produkId === p.id)) ??
+      activeProducts[0];
+    rowSeqRef.current += 1;
     setRows((prev) => [
       ...prev,
       {
-        rowKey: `row-${Date.now()}-${Math.random()}`,
-        produkId: unused?.id ?? activeProducts[0]?.id ?? 1,
+        rowKey: `row-added-${rowSeqRef.current}`,
+        produkId: unused?.id ?? 1,
         jumlahPorsi: '10',
+        opsiAddonIds: getDefaultAddonIdsForProduct(unused),
       },
     ]);
+  };
+
+  const toggleLineAddon = (
+    rowKey: string,
+    currentEffectiveIds: number[],
+    group: MenuAddonGroup,
+    optionId: number
+  ) => {
+    const groupOptIds = new Set(group.opsi.map((o) => o.id_opsi));
+    const currentInGroup = currentEffectiveIds.filter((oid) => groupOptIds.has(oid));
+    const otherGroupIds = currentEffectiveIds.filter((oid) => !groupOptIds.has(oid));
+    const isSelected = currentInGroup.includes(optionId);
+
+    let nextInGroup = currentInGroup;
+    if (group.maks_pilih === 1) {
+      if (isSelected) {
+        if (group.min_pilih === 0) nextInGroup = [];
+      } else {
+        nextInGroup = [optionId];
+      }
+    } else {
+      if (isSelected) {
+        if (currentInGroup.length > group.min_pilih) {
+          nextInGroup = currentInGroup.filter((oid) => oid !== optionId);
+        }
+      } else if (group.maks_pilih === null || currentInGroup.length < group.maks_pilih) {
+        nextInGroup = [...currentInGroup, optionId];
+      }
+    }
+
+    setRows((prev) =>
+      prev.map((r) =>
+        r.rowKey === rowKey
+          ? { ...r, opsiAddonIds: [...otherGroupIds, ...nextInGroup] }
+          : r
+      )
+    );
   };
 
   const removeRow = (rowKey: string) => {
@@ -185,52 +280,71 @@ export const OrderFormPage: React.FC = () => {
     }
 
     const itemErrors: string[] = [];
-    rows.forEach((r, idx) => {
-      const n = Number(r.jumlahPorsi);
+    parsedLines.forEach((line, idx) => {
+      const n = Number(line.jumlahPorsi);
       if (!Number.isInteger(n) || n < 1) {
-        nextErrors[`row-${r.rowKey}`] =
+        nextErrors[`row-${line.rowKey}`] =
           'Jumlah porsi harus bilangan bulat minimal 1.';
         itemErrors.push(`Baris ${idx + 1}`);
       }
+      if (line.prod?.grupAddOn) {
+        const selectedSet = new Set(line.effectiveAddonIds);
+        for (const g of line.prod.grupAddOn) {
+          const count = g.opsi.filter((o) => selectedSet.has(o.id_opsi)).length;
+          if (count < g.min_pilih || (g.maks_pilih !== null && count > g.maks_pilih)) {
+            nextErrors[`addon-${line.rowKey}`] =
+              g.maks_pilih !== null
+                ? `Pilih ${g.min_pilih}–${g.maks_pilih} opsi pada "${g.nama_grup}".`
+                : `Pilih minimal ${g.min_pilih} opsi pada "${g.nama_grup}".`;
+            itemErrors.push(`Add-on Baris ${idx + 1}`);
+          }
+        }
+      }
     });
-    if (rows.length === 0) {
+    if (parsedLines.length === 0) {
       nextErrors.items = 'Tambahkan minimal satu paket.';
     }
 
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
-    const res = await createOrder({
-      namaPelanggan,
-      noKontak,
-      kanal,
-      tanggalAcara,
-      waktuAcara,
-      catatan,
-      items: rows.map((r) => ({
-        produkId: Number(r.produkId),
-        jumlahPorsi: Number(r.jumlahPorsi),
-      })),
-    });
+    setIsSubmitting(true);
+    try {
+      const res = await createOrder({
+        namaPelanggan,
+        noKontak,
+        kanal,
+        tanggalAcara,
+        waktuAcara,
+        catatan,
+        items: parsedLines.map((l) => ({
+          produkId: Number(l.produkId),
+          jumlahPorsi: Number(l.jumlahPorsi),
+          opsiAddonIds: l.effectiveAddonIds,
+        })),
+      });
 
-    if (!res.ok || !res.order) {
-      setSubmitError(res.error || 'Gagal membuat pesanan.');
-      return;
+      if (!res.ok || !res.order) {
+        setSubmitError(res.error || 'Gagal membuat pesanan.');
+        return;
+      }
+
+      setOrderDraft(null);
+      navigate(`/pesanan/${res.order.kodePesanan}/ringkasan`);
+    } finally {
+      setIsSubmitting(false);
     }
-
-    setOrderDraft(null);
-    navigate(`/pesanan/${res.order.kodePesanan}/ringkasan`);
   };
 
   return (
     <CustomerLayout>
-      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+      <div className="animate-fade-up mx-auto max-w-6xl px-4 py-8 pb-28 sm:px-6 lg:pb-8">
         <div className="mb-6">
-          <h1 className="font-brand text-2xl font-bold text-[#243128] sm:text-3xl">
+          <h1 className="font-brand text-2xl font-bold tracking-tight text-[#1D2820] sm:text-3xl">
             Formulir Pemesanan Katering
           </h1>
-          <p className="mt-1 text-sm text-[#55645A]">
-            Lengkapi rincian pemesan, pilihan paket, dan jadwal acara Anda
+          <p className="mt-1 text-sm text-[#525E54]">
+            Lengkapi rincian pemesan, pilihan paket beserta add-on, dan jadwal acara Anda
             (waktu WIB).
           </p>
         </div>
@@ -276,11 +390,11 @@ export const OrderFormPage: React.FC = () => {
           <div className="space-y-6 lg:col-span-8">
             {/* Channel selector only for Admin/Owner */}
             {isStaff && (
-              <section className="rounded-2xl border border-[#DCE5DA] bg-[#EEF5EC]/60 p-5">
-                <h2 className="text-base font-bold text-[#243128]">
+              <section className="rounded-2xl border border-[#C6D9C3] bg-[#EBF3EA]/70 p-5">
+                <h2 className="font-brand text-lg font-semibold text-[#1D2820]">
                   Kanal Pemesanan (Pengelola)
                 </h2>
-                <p className="mt-0.5 text-xs text-[#55645A]">
+                <p className="mt-0.5 text-xs text-[#525E54]">
                   Pilih Datang Langsung untuk mencatat pesanan pelanggan yang
                   datang langsung ke dapur.
                 </p>
@@ -298,8 +412,8 @@ export const OrderFormPage: React.FC = () => {
                         }}
                         className={`min-h-[42px] rounded-[10px] border px-4 text-sm font-semibold cursor-pointer ${
                           kanal === ch
-                            ? 'border-[#245C3D] bg-[#245C3D] text-white'
-                            : 'border-[#CBD6C8] bg-white text-[#243128]'
+                            ? 'border-[#205236] bg-[#205236] text-white'
+                            : 'border-[#CFC9BC] bg-white text-[#1D2820]'
                         }`}
                       >
                         {ch}
@@ -311,11 +425,11 @@ export const OrderFormPage: React.FC = () => {
             )}
 
             {/* Section 1: Data Pemesan */}
-            <section className="rounded-2xl border border-[#DCE5DA] bg-white p-5 sm:p-6">
-              <h2 className="text-base font-bold text-[#243128]">
+            <section className="card-editorial rounded-2xl p-5 sm:p-6">
+              <h2 className="font-brand text-lg font-semibold text-[#1D2820]">
                 1. Data Pemesan
               </h2>
-              <p className="mt-0.5 text-xs text-[#55645A]">
+              <p className="mt-0.5 text-xs text-[#525E54]">
                 {kanal === 'Datang Langsung'
                   ? 'Isi nama dan nomor kontak pelanggan sebenarnya.'
                   : 'Digunakan untuk pencatatan nota dan konfirmasi pesanan.'}
@@ -345,14 +459,14 @@ export const OrderFormPage: React.FC = () => {
             </section>
 
             {/* Section 2: Rincian Paket */}
-            <section className="rounded-2xl border border-[#DCE5DA] bg-white p-5 sm:p-6">
+            <section className="card-editorial rounded-2xl p-5 sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-base font-bold text-[#243128]">
-                    2. Rincian Paket
+                  <h2 className="font-brand text-lg font-semibold text-[#1D2820]">
+                    2. Rincian Paket &amp; Pilihan Add-On
                   </h2>
-                  <p className="mt-0.5 text-xs text-[#55645A]">
-                    Pilih satu atau lebih paket katering beserta jumlah porsinya.
+                  <p className="mt-0.5 text-xs text-[#525E54]">
+                    Pilih satu atau lebih paket katering beserta porsi dan preferensi kemasan/add-on.
                   </p>
                 </div>
                 <Button variant="secondary" size="sm" onClick={addRow}>
@@ -362,91 +476,190 @@ export const OrderFormPage: React.FC = () => {
               </div>
 
               <div className="mt-4 space-y-4">
-                {parsedLines.map((line, index) => (
-                  <div
-                    key={line.rowKey}
-                    className="rounded-xl border border-[#DCE5DA] bg-[#F5F7F4]/70 p-4"
-                  >
-                    <div className="flex items-center justify-between gap-2 mb-3">
-                      <span className="text-xs font-bold text-[#245C3D]">
-                        Paket #{index + 1}
-                      </span>
-                      {rows.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => removeRow(line.rowKey)}
-                          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-[#B42318] hover:bg-[#FEF3F2] cursor-pointer"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          Hapus
-                        </button>
-                      )}
-                    </div>
+                {parsedLines.map((line, index) => {
+                  const selectedSet = new Set(line.effectiveAddonIds);
+                  return (
+                    <div
+                      key={line.rowKey}
+                      className="rounded-xl border border-[#DFDBD0] bg-[#FBF9F5] p-4"
+                    >
+                      <div className="flex items-center justify-between gap-2 mb-3">
+                        <span className="eyebrow-label text-[#205236] tabular-nums">
+                          Paket #{index + 1}
+                        </span>
+                        {rows.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => removeRow(line.rowKey)}
+                            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-[#B42318] hover:bg-[#FEF3F2] cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            Hapus
+                          </button>
+                        )}
+                      </div>
 
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-12">
-                      <div className="sm:col-span-7">
-                        <Select
-                          id={`paket-${line.rowKey}`}
-                          label="Pilih Paket Aktif"
-                          required
-                          value={line.produkId}
-                          onChange={(e) => {
-                            const nextId = Number(e.target.value);
-                            setRows((prev) =>
-                              prev.map((r) =>
-                                r.rowKey === line.rowKey
-                                  ? { ...r, produkId: nextId }
-                                  : r
-                              )
-                            );
-                          }}
-                        >
-                          {activeProducts.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.nama} — {formatRupiah(p.hargaPerPorsi)}/porsi
-                            </option>
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-12">
+                        <div className="sm:col-span-7">
+                          <Select
+                            id={`paket-${line.rowKey}`}
+                            label="Pilih Paket Aktif"
+                            required
+                            value={line.produkId}
+                            onChange={(e) => {
+                              const nextId = Number(e.target.value);
+                              const nextProd = activeProducts.find(
+                                (p) => p.id === nextId
+                              );
+                              setRows((prev) =>
+                                prev.map((r) =>
+                                  r.rowKey === line.rowKey
+                                    ? {
+                                        ...r,
+                                        produkId: nextId,
+                                        opsiAddonIds:
+                                          getDefaultAddonIdsForProduct(nextProd),
+                                      }
+                                    : r
+                                )
+                              );
+                            }}
+                          >
+                            {activeProducts.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.nama} — {formatRupiah(p.hargaPerPorsi)}/porsi
+                              </option>
+                            ))}
+                          </Select>
+                        </div>
+
+                        <div className="sm:col-span-5">
+                          <Input
+                            id={`porsi-${line.rowKey}`}
+                            label="Jumlah Porsi"
+                            type="number"
+                            min={1}
+                            step={1}
+                            required
+                            value={line.jumlahPorsi}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setRows((prev) =>
+                                prev.map((r) =>
+                                  r.rowKey === line.rowKey
+                                    ? { ...r, jumlahPorsi: val }
+                                    : r
+                                )
+                              );
+                            }}
+                            className="tabular-nums"
+                            error={errors[`row-${line.rowKey}`]}
+                          />
+                        </div>
+                      </div>
+
+                      {line.prod?.grupAddOn && line.prod.grupAddOn.length > 0 && (
+                        <div className="mt-3.5 rounded-xl border border-[#E6E2D8] bg-white p-3.5 space-y-3">
+                          <div className="flex items-center gap-1.5 text-xs font-semibold text-[#205236]">
+                            <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Pilihan Kemasan / Add-On</span>
+                          </div>
+                          {line.prod.grupAddOn.map((group) => (
+                            <div key={group.id_grup_addon} className="space-y-1.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                <span className="font-semibold text-[#1D2820]">
+                                  {group.nama_grup}
+                                </span>
+                                <span className="text-[11px] text-[#525E54] tabular-nums">
+                                  {group.min_pilih >= 1 && group.maks_pilih === 1
+                                    ? 'Wajib pilih 1'
+                                    : group.min_pilih >= 1 && group.maks_pilih !== null
+                                      ? `Pilih ${group.min_pilih}–${group.maks_pilih}`
+                                      : group.min_pilih >= 1
+                                        ? `Wajib min. ${group.min_pilih}`
+                                        : group.maks_pilih !== null
+                                          ? `Opsional maks. ${group.maks_pilih}`
+                                          : 'Opsional'}
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {group.opsi.map((opt) => {
+                                  const checked = selectedSet.has(opt.id_opsi);
+                                  return (
+                                    <button
+                                      key={opt.id_opsi}
+                                      type="button"
+                                      aria-pressed={checked}
+                                      onClick={() =>
+                                        toggleLineAddon(
+                                          line.rowKey,
+                                          line.effectiveAddonIds,
+                                          group,
+                                          opt.id_opsi
+                                        )
+                                      }
+                                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                                        checked
+                                          ? 'border-[#205236] bg-[#EBF3EA] font-semibold text-[#205236]'
+                                          : 'border-[#DFDBD0] bg-[#FBF9F5] text-[#1D2820] hover:border-[#205236]/50'
+                                      }`}
+                                    >
+                                      <span>{opt.nama_opsi}</span>
+                                      {opt.harga_tambahan > 0 && (
+                                        <span className="text-[11px] font-semibold text-[#205236] tabular-price">
+                                          +{formatRupiah(opt.harga_tambahan)}
+                                        </span>
+                                      )}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
                           ))}
-                        </Select>
-                      </div>
+                          {errors[`addon-${line.rowKey}`] && (
+                            <p role="alert" className="text-xs font-medium text-[#B42318]">
+                              {errors[`addon-${line.rowKey}`]}
+                            </p>
+                          )}
+                        </div>
+                      )}
 
-                      <div className="sm:col-span-5">
-                        <Input
-                          id={`porsi-${line.rowKey}`}
-                          label="Jumlah Porsi"
-                          type="number"
-                          min={1}
-                          step={1}
-                          required
-                          value={line.jumlahPorsi}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setRows((prev) =>
-                              prev.map((r) =>
-                                r.rowKey === line.rowKey
-                                  ? { ...r, jumlahPorsi: val }
-                                  : r
-                              )
-                            );
-                          }}
-                          error={errors[`row-${line.rowKey}`]}
-                        />
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-[#E6E2D8] pt-3 text-xs">
+                        {line.prod && (
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <ProductPhoto
+                              src={line.prod.fotoUrl}
+                              alt={line.prod.nama}
+                              className="h-10 w-14 shrink-0 rounded-lg border border-[#DFDBD0]"
+                            />
+                            <div className="min-w-0">
+                              <span className="inline-block rounded-full bg-[#EBF3EA] px-2 py-0.5 text-[11px] font-semibold text-[#205236]">
+                                {line.prod.jenis}
+                              </span>
+                              <p className="mt-0.5 truncate text-xs text-[#525E54]">
+                                {line.prod.ringkasanIsi}
+                              </p>
+                            </div>
+                          </div>
+                        )}
+                        <div className="ml-auto text-right">
+                          <span className="block text-[#525E54] tabular-price">
+                            {formatRupiah(line.unitPrice)} × {line.qty} porsi
+                          </span>
+                          <span className="text-sm font-bold text-[#1D2820] tabular-price">
+                            {formatRupiah(line.subtotal)}
+                          </span>
+                        </div>
                       </div>
                     </div>
-
-                    <div className="mt-3 flex items-center justify-between border-t border-[#DCE5DA] pt-2.5 text-xs">
-                      <span className="text-[#55645A]">Subtotal baris ini</span>
-                      <span className="font-bold text-[#243128]">
-                        {formatRupiah(line.subtotal)}
-                      </span>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </section>
 
             {/* Section 3: Jadwal & Catatan */}
-            <section className="rounded-2xl border border-[#DCE5DA] bg-white p-5 sm:p-6">
-              <h2 className="text-base font-bold text-[#243128]">
+            <section className="card-editorial rounded-2xl p-5 sm:p-6">
+              <h2 className="font-brand text-lg font-semibold text-[#1D2820]">
                 3. Tanggal, Waktu Acara (WIB) &amp; Catatan
               </h2>
 
@@ -495,30 +708,40 @@ export const OrderFormPage: React.FC = () => {
 
           {/* Right Summary Column (desktop) / Bottom (mobile) */}
           <div className="lg:col-span-4">
-            <aside className="sticky top-24 rounded-2xl border border-[#DCE5DA] bg-white p-5 shadow-xs sm:p-6">
-              <h2 className="text-base font-bold text-[#243128]">
+            <aside className="card-editorial sticky top-24 rounded-2xl p-5 sm:p-6">
+              <h2 className="font-brand text-lg font-semibold text-[#1D2820]">
                 Ringkasan Estimasi Harga
               </h2>
-              <p className="mt-0.5 text-xs text-[#55645A]">
-                Kanal: <strong className="text-[#243128]">{kanal}</strong>
+              <p className="mt-0.5 text-xs text-[#525E54]">
+                Kanal: <strong className="font-semibold text-[#1D2820]">{kanal}</strong>
               </p>
 
-              <div className="mt-4 divide-y divide-[#EEF2EC] border-t border-b border-[#EEF2EC]">
+              <div className="mt-4 divide-y divide-[#EFECE4] border-t border-b border-[#EFECE4]">
                 {parsedLines.map((l) => (
                   <div
                     key={l.rowKey}
                     className="flex items-start justify-between gap-2 py-3 text-sm"
                   >
                     <div className="min-w-0">
-                      <p className="font-semibold text-[#243128]">
+                      <p className="font-semibold text-[#1D2820]">
                         {l.prod?.nama ?? '-'}
                       </p>
-                      <p className="text-xs text-[#55645A]">
-                        {l.qty} porsi ×{' '}
-                        {formatRupiah(l.prod?.hargaPerPorsi ?? 0)}
+                      {l.selectedAddons.length > 0 && (
+                        <p className="mt-0.5 text-[11.5px] leading-snug text-[#525E54]">
+                          {l.selectedAddons
+                            .map((a) =>
+                              a.harga_tambahan > 0
+                                ? `${a.nama_opsi} (+${formatRupiah(a.harga_tambahan)})`
+                                : a.nama_opsi
+                            )
+                            .join(', ')}
+                        </p>
+                      )}
+                      <p className="mt-0.5 text-xs text-[#525E54] tabular-price">
+                        {l.qty} porsi × {formatRupiah(l.unitPrice)}
                       </p>
                     </div>
-                    <span className="font-semibold text-[#243128] whitespace-nowrap">
+                    <span className="font-semibold text-[#1D2820] whitespace-nowrap tabular-price">
                       {formatRupiah(l.subtotal)}
                     </span>
                   </div>
@@ -527,22 +750,22 @@ export const OrderFormPage: React.FC = () => {
 
               <div className="mt-4 space-y-2.5 text-sm">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-[#243128]">
+                  <span className="font-semibold text-[#1D2820]">
                     Total Estimasi
                   </span>
-                  <span className="text-xl font-bold text-[#245C3D]">
+                  <span className="text-xl font-bold text-[#205236] tabular-price">
                     {formatRupiah(totalHarga)}
                   </span>
                 </div>
-                <div className="flex items-center justify-between rounded-xl bg-[#EEF5EC] px-3.5 py-2.5">
-                  <span className="text-xs font-semibold text-[#245C3D]">
-                    DP Minimum (50%)
+                <div className="flex items-center justify-between rounded-xl bg-[#EBF3EA] px-3.5 py-2.5">
+                  <span className="text-xs font-semibold text-[#205236] tabular-nums">
+                    DP Minimum ({persenDp}%)
                   </span>
-                  <span className="text-sm font-bold text-[#245C3D]">
+                  <span className="text-sm font-bold text-[#205236] tabular-price">
                     {formatRupiah(dpMinimum)}
                   </span>
                 </div>
-                <p className="text-xs leading-relaxed text-[#55645A]">
+                <p className="text-xs leading-relaxed text-[#525E54]">
                   Setelah pesanan dibuat, Anda akan mendapatkan kode pesanan,
                   nota digital, dan instruksi pembayaran DP.
                 </p>
@@ -551,13 +774,41 @@ export const OrderFormPage: React.FC = () => {
               <Button
                 type="submit"
                 variant="primary"
-                disabled={!effectiveStoreStatus.isOpen}
+                loading={isSubmitting}
+                disabled={!effectiveStoreStatus.isOpen || isSubmitting}
                 className="mt-5 w-full"
               >
                 <ShoppingBag className="h-4 w-4" aria-hidden="true" />
                 Buat Pesanan
               </Button>
             </aside>
+          </div>
+
+          {/* Mobile Sticky Summary & Submit Bar */}
+          <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#DFDBD0] bg-[#FBF9F5]/95 px-4 py-3 backdrop-blur-md lg:hidden">
+            <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs text-[#525E54] tabular-nums">
+                  Total Estimasi ({parsedLines.reduce((s, l) => s + l.qty, 0)} porsi)
+                </p>
+                <p className="truncate text-base font-bold text-[#205236] tabular-price">
+                  {formatRupiah(totalHarga)}{' '}
+                  <span className="text-xs font-semibold text-[#525E54] tabular-price">
+                    • DP {formatRupiah(dpMinimum)}
+                  </span>
+                </p>
+              </div>
+              <Button
+                type="submit"
+                variant="primary"
+                loading={isSubmitting}
+                disabled={!effectiveStoreStatus.isOpen || isSubmitting}
+                className="shrink-0"
+              >
+                <ShoppingBag className="h-4 w-4" aria-hidden="true" />
+                Buat Pesanan
+              </Button>
+            </div>
           </div>
         </form>
       </div>

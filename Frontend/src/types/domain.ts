@@ -1,6 +1,14 @@
 export type Role = 'Customer' | 'Admin' | 'Owner';
 
-export type JenisPaket = 'Nasi Box' | 'Tumpeng' | 'Prasmanan' | 'Snack Box';
+export type JenisPaket =
+  | 'Nasi Box'
+  | 'Tumpeng'
+  | 'Prasmanan'
+  | 'Snack Box'
+  | 'Makan Berat'
+  | 'Snack'
+  | 'Lain Lain'
+  | (string & {});
 
 export type OrderChannel = 'Online' | 'Datang Langsung';
 
@@ -63,6 +71,57 @@ export interface ProductComposition {
   jumlahPerPorsi: number;
 }
 
+export interface MenuAddonOption {
+  id_opsi: number;
+  nama_opsi: string;
+  harga_tambahan: number;
+  is_default: boolean;
+  urutan_opsi: number;
+}
+
+export interface MenuAddonGroup {
+  id_grup_addon: number;
+  nama_grup: string;
+  min_pilih: number;
+  maks_pilih: number | null;
+  urutan_grup: number;
+  opsi: MenuAddonOption[];
+}
+
+export interface ProductAddonMapping {
+  id_grup_addon: number;
+  nama_grup: string;
+  urutan: number;
+  aktif: boolean;
+}
+
+export interface AdminAddonOptionComposition {
+  id_item: number;
+  nama_item: string;
+  satuan: InventoryUnit;
+  jumlah_per_porsi: string;
+}
+
+export interface AdminAddonOption {
+  id_opsi: number;
+  id_grup_addon: number;
+  nama_opsi: string;
+  harga_tambahan: string;
+  is_default: boolean;
+  urutan: number;
+  aktif: boolean;
+  komposisi: AdminAddonOptionComposition[];
+}
+
+export interface AdminAddonGroup {
+  id_grup_addon: number;
+  nama_grup: string;
+  min_pilih: number;
+  maks_pilih: number | null;
+  aktif: boolean;
+  opsi: AdminAddonOption[];
+}
+
 export interface Product {
   id: number;
   nama: string;
@@ -74,6 +133,8 @@ export interface Product {
   fotoUrl: string;
   aktif: boolean;
   komposisi: ProductComposition[];
+  grupAddOn?: MenuAddonGroup[];
+  produkGrupAddOn?: ProductAddonMapping[];
 }
 
 export interface InventoryItem {
@@ -84,15 +145,24 @@ export interface InventoryItem {
   stok: number;
   batasMinimum: number | null;
   sudahDigunakan: boolean;
+  aktif?: boolean;
+}
+
+export interface OrderItemAddonSnapshot {
+  id_opsi: number;
+  nama_opsi: string;
+  harga_tambahan: number;
 }
 
 export interface OrderItem {
+  idDetail?: number;
   produkId: number;
   namaProduk: string;
   jenisPaket: JenisPaket;
   hargaPerPorsi: number;
   jumlahPorsi: number;
   subtotal: number;
+  addons?: OrderItemAddonSnapshot[];
 }
 
 export interface OrderHistoryEntry {
@@ -151,6 +221,7 @@ export interface DaySchedule {
 
 export interface OperationalSettings {
   mode: OperationalMode;
+  persenDp?: number;
   jadwal: DaySchedule[];
 }
 

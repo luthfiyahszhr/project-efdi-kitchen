@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   ChefHat,
   ClipboardList,
-  Clock,
   CreditCard,
   Info,
   Package,
@@ -21,6 +20,7 @@ import { StoreStatusBanner } from '../../components/ui/Badges';
 import { Button } from '../../components/ui/FormControls';
 import { useApp } from '../../context/AppContext';
 import {
+  formatRupiah,
   formatStockNumber,
   formatTanggalIndonesia,
   getTodayWibDate,
@@ -34,7 +34,7 @@ export const AdminDashboardPage: React.FC = () => {
     inventory,
     orders,
     payments,
-    simulateSessionExpired,
+    getRemainingBalance,
   } = useApp();
   const navigate = useNavigate();
 
@@ -44,9 +44,12 @@ export const AdminDashboardPage: React.FC = () => {
 
   const lowStockItems = useMemo(
     () =>
-      inventory.filter(
-        (i) => i.batasMinimum !== null && i.stok <= i.batasMinimum
-      ),
+      inventory
+        .filter((i) => i.batasMinimum !== null && i.stok <= i.batasMinimum)
+        .sort(
+          (a, b) =>
+            (b.batasMinimum ?? 0) - b.stok - ((a.batasMinimum ?? 0) - a.stok)
+        ),
     [inventory]
   );
 
@@ -64,6 +67,41 @@ export const AdminDashboardPage: React.FC = () => {
   const pendingPaymentsCount = payments.filter(
     (p) => p.status === 'Menunggu Verifikasi'
   ).length;
+
+  const ownerMonthlySummary = useMemo(() => {
+    if (!isOwner) return null;
+    const currentMonth = todayIso.slice(0, 7);
+    const matchMonth = (isoOrTs?: string) => {
+      if (!isoOrTs) return false;
+      const d = /^\d{4}-\d{2}-\d{2}$/.test(isoOrTs)
+        ? isoOrTs
+        : getWibParts(isoOrTs).isoDate;
+      return d.slice(0, 7) === currentMonth;
+    };
+    const penjualan = orders
+      .filter(
+        (o) =>
+          o.statusPesanan === 'Pesanan Selesai' &&
+          matchMonth(o.selesaiPada ?? o.tanggalAcara)
+      )
+      .reduce((s, o) => s + o.totalHarga, 0);
+    const diterima = payments
+      .filter(
+        (p) =>
+          p.status === 'Diterima' &&
+          matchMonth(p.diverifikasiPada ?? p.waktuUnggah)
+      )
+      .reduce((s, p) => s + p.nominal, 0);
+    const piutang = orders
+      .filter(
+        (o) =>
+          o.statusPesanan !== 'Dibatalkan' &&
+          o.statusPembayaran !== 'Lunas' &&
+          matchMonth(o.tanggalAcara)
+      )
+      .reduce((s, o) => s + getRemainingBalance(o), 0);
+    return { penjualan, diterima, piutang };
+  }, [isOwner, orders, payments, todayIso, getRemainingBalance]);
 
   const shortcuts = [
     {
@@ -159,15 +197,6 @@ export const AdminDashboardPage: React.FC = () => {
             >
               Atur Jam Buka/Tutup
             </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={simulateSessionExpired}
-              title="Uji simulasi sesi berakhir setelah 60 menit tidak aktif"
-            >
-              <Clock className="h-4 w-4" aria-hidden="true" />
-              Simulasi Sesi Habis
-            </Button>
           </div>
         </div>
 
@@ -175,6 +204,145 @@ export const AdminDashboardPage: React.FC = () => {
           <StoreStatusBanner status={effectiveStoreStatus} compact />
         </div>
       </section>
+
+      {/* Top Operational KPI Cards for Immediate Action */}
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Link
+          to="/admin/pembayaran"
+          className={`flex items-center justify-between rounded-2xl border p-5 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-xs ${
+            pendingPaymentsCount > 0
+              ? 'border-[#F3D88C] bg-[#FEF7E0] hover:border-[#9A6700]'
+              : 'border-[#E2E8E0] bg-white hover:border-[#245C3D]'
+          }`}
+        >
+          <div>
+            <p className="text-xs font-semibold text-[#55645A]">
+              Menunggu Verifikasi
+            </p>
+            <p className="mt-1 text-2xl font-bold text-[#243128] tabular-nums">
+              {pendingPaymentsCount}
+            </p>
+            <p className="mt-1 text-xs font-medium text-[#855800]">
+              {pendingPaymentsCount > 0
+                ? 'Perlu diperiksa sekarang →'
+                : 'Semua bukti terverifikasi'}
+            </p>
+          </div>
+          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/90 text-[#245C3D] shadow-2xs">
+            <CreditCard className="h-5 w-5" aria-hidden="true" />
+          </span>
+        </Link>
+
+        <Link
+          to="/admin/pesanan"
+          className="flex items-center justify-between rounded-2xl border border-[#E2E8E0] bg-white p-5 transition-all duration-150 hover:-translate-y-0.5 hover:border-[#245C3D] hover:shadow-xs"
+        >
+          <div>
+            <p className="text-xs font-semibold text-[#55645A]">
+              Pesanan Acara Hari Ini
+            </p>
+            <p className="mt-1 text-2xl font-bold text-[#243128] tabular-nums">
+              {todayOrdersCount}
+            </p>
+            <p className="mt-1 text-xs text-[#245C3D] font-medium">
+              Lihat jadwal produksi →
+            </p>
+          </div>
+          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#EEF5EC] text-[#245C3D]">
+            <ClipboardList className="h-5 w-5" aria-hidden="true" />
+          </span>
+        </Link>
+
+        <Link
+          to="/admin/kebutuhan"
+          className="flex items-center justify-between rounded-2xl border border-[#E2E8E0] bg-white p-5 transition-all duration-150 hover:-translate-y-0.5 hover:border-[#245C3D] hover:shadow-xs"
+        >
+          <div>
+            <p className="text-xs font-semibold text-[#55645A]">
+              Pesanan Baru (Siap Hitung)
+            </p>
+            <p className="mt-1 text-2xl font-bold text-[#243128] tabular-nums">
+              {newOrdersCount}
+            </p>
+            <p className="mt-1 text-xs text-[#245C3D] font-medium">
+              Hitung kebutuhan bahan →
+            </p>
+          </div>
+          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#EEF5EC] text-[#245C3D]">
+            <ChefHat className="h-5 w-5" aria-hidden="true" />
+          </span>
+        </Link>
+
+        <Link
+          to="/admin/stok"
+          className={`flex items-center justify-between rounded-2xl border p-5 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-xs ${
+            lowStockItems.length > 0
+              ? 'border-[#FECDCA] bg-[#FEF3F2] hover:border-[#B42318]'
+              : 'border-[#E2E8E0] bg-white hover:border-[#245C3D]'
+          }`}
+        >
+          <div>
+            <p className="text-xs font-semibold text-[#55645A]">
+              Item Stok Menipis
+            </p>
+            <p
+              className={`mt-1 text-2xl font-bold tabular-nums ${
+                lowStockItems.length > 0 ? 'text-[#B42318]' : 'text-[#243128]'
+              }`}
+            >
+              {lowStockItems.length}
+            </p>
+            <p className="mt-1 text-xs font-medium text-[#55645A]">
+              {lowStockItems.length > 0
+                ? 'Segera tambah stok →'
+                : 'Stok dalam batas aman'}
+            </p>
+          </div>
+          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/90 text-[#245C3D] shadow-xs">
+            <Boxes className="h-5 w-5" aria-hidden="true" />
+          </span>
+        </Link>
+      </section>
+
+      {/* Owner-only Financial Quick Summary (BR-46) */}
+      {isOwner && ownerMonthlySummary && (
+        <section className="rounded-2xl border border-[#C5DEC1] bg-[#EEF5EC]/70 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-2">
+              <BarChart3 className="h-5 w-5 text-[#245C3D]" aria-hidden="true" />
+              <h2 className="text-sm font-bold text-[#243128]">
+                Ringkasan Keuangan Bulan Ini (Khusus Owner)
+              </h2>
+            </div>
+            <Link
+              to="/admin/laporan"
+              className="text-xs font-bold text-[#245C3D] hover:underline"
+            >
+              Buka Rekap Laporan Lengkap →
+            </Link>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="rounded-xl border border-[#DCE5DA] bg-white p-4">
+              <p className="text-xs text-[#55645A]">Total Penjualan (Selesai)</p>
+              <p className="mt-1 text-lg font-bold text-[#245C3D]">
+                {formatRupiah(ownerMonthlySummary.penjualan)}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[#DCE5DA] bg-white p-4">
+              <p className="text-xs text-[#55645A]">Total Dana Diterima</p>
+              <p className="mt-1 text-lg font-bold text-[#137333]">
+                {formatRupiah(ownerMonthlySummary.diterima)}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[#DCE5DA] bg-white p-4">
+              <p className="text-xs text-[#55645A]">Piutang Pesanan Aktif</p>
+              <p className="mt-1 text-lg font-bold text-[#855800]">
+                {formatRupiah(ownerMonthlySummary.piutang)}
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Low Stock Warnings + Unset Minimum Info */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -301,7 +469,7 @@ export const AdminDashboardPage: React.FC = () => {
               <Link
                 key={sc.to}
                 to={sc.to}
-                className="group flex flex-col justify-between rounded-2xl border border-[#DCE5DA] bg-white p-5 transition-colors hover:border-[#245C3D] hover:bg-[#EEF5EC]/40"
+                className="group flex flex-col justify-between rounded-2xl border border-[#E2E8E0] bg-white p-5 transition-all duration-150 hover:-translate-y-0.5 hover:border-[#245C3D] hover:bg-[#EEF5EC]/35 hover:shadow-xs"
               >
                 <div className="flex items-start justify-between gap-2">
                   <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#EEF5EC] text-[#245C3D] group-hover:bg-[#245C3D] group-hover:text-white transition-colors">
