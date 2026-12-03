@@ -1,11 +1,13 @@
 /* =====================================================================
-   EfdiKitchenDB - Schema Database Efdi Kitchen (Versi Update Terpadu)
-   Sumber   : TSD v2.0 Final + Update Add-On, Audit Log, & Patch v2
+   EfdiKitchenDB - Schema Database Efdi Kitchen (Versi Rekap Stok Manual)
+   Sumber   : TSD v2.0 Final + Update Add-On, Audit Log, & Mutasi Manual
    Platform : Microsoft SQL Server 2022
    Catatan  :
    - Penamaan tabel mengikuti standar snake_case (+ dbo.ApiSession) agar
      selaras dengan Backend Express/Node.js.
    - Waktu disimpan UTC (SYSUTCDATETIME), konversi WIB di aplikasi.
+   - Seluruh mutasi stok dicatat manual oleh Admin/Owner (rekap harian,
+     restock, pengurangan manual, dan stock opname) melalui sp_catat_mutasi_stok.
    ===================================================================== */
 
 IF DB_ID(N'EfdiKitchenDB') IS NULL
@@ -97,7 +99,7 @@ CREATE TABLE dbo.item_inventaris (
 END;
 GO
 
--- 1.4 komposisi_paket
+-- 1.4 komposisi_paket (referensi resep & kalkulasi estimasi kebutuhan)
 IF OBJECT_ID(N'dbo.komposisi_paket', N'U') IS NULL
 BEGIN
 CREATE TABLE dbo.komposisi_paket (
@@ -261,32 +263,26 @@ CREATE TABLE dbo.riwayat_status_pesanan (
 END;
 GO
 
--- 1.10 mutasi_stok
+-- 1.10 mutasi_stok (100% diinput manual oleh Admin / Owner untuk rekap harian, restock, & opname)
 IF OBJECT_ID(N'dbo.mutasi_stok', N'U') IS NULL
 BEGIN
 CREATE TABLE dbo.mutasi_stok (
     id_mutasi     INT IDENTITY(1,1) NOT NULL,
     id_item       INT               NOT NULL,
     jenis         NVARCHAR(30)      NOT NULL,
-    jumlah        DECIMAL(12,3)     NOT NULL,   -- selisih, selalu positif
+    jumlah        DECIMAL(12,3)     NOT NULL,   -- selisih perubahan, selalu positif
     stok_sebelum  DECIMAL(12,3)     NOT NULL,
     stok_sesudah  DECIMAL(12,3)     NOT NULL,
-    id_pesanan    INT               NULL,       -- null untuk mutasi manual
-    keterangan    NVARCHAR(255)     NULL,
-    id_pengguna   INT               NULL,       -- null = aksi otomatis sistem
+    keterangan    NVARCHAR(255)     NOT NULL,   -- wajib diisi sebagai catatan pembukuan/rekap
+    id_pengguna   INT               NOT NULL,   -- wajib terisi (Admin atau Owner)
     waktu         DATETIME2(0)      NOT NULL CONSTRAINT DF_mutasi_waktu DEFAULT SYSUTCDATETIME(),
     CONSTRAINT PK_mutasi_stok PRIMARY KEY CLUSTERED (id_mutasi),
     CONSTRAINT CK_mutasi_jenis CHECK (jenis IN
-        ('PENAMBAHAN','PENGURANGAN_PRODUKSI','PENGURANGAN_MANUAL','KOREKSI','PENGEMBALIAN_PEMBATALAN')),
-    CONSTRAINT CK_mutasi_jumlah CHECK (jumlah >= 0),
+        ('PENAMBAHAN','PENGURANGAN_HARIAN','PENGURANGAN_MANUAL','KOREKSI')),
+    CONSTRAINT CK_mutasi_jumlah CHECK (jumlah > 0),
     CONSTRAINT CK_mutasi_stok CHECK (stok_sebelum >= 0 AND stok_sesudah >= 0),
-    CONSTRAINT CK_mutasi_pesanan CHECK (
-        (jenis IN ('PENGURANGAN_PRODUKSI','PENGEMBALIAN_PEMBATALAN') AND id_pesanan IS NOT NULL)
-        OR jenis NOT IN ('PENGURANGAN_PRODUKSI','PENGEMBALIAN_PEMBATALAN')),
-    CONSTRAINT CK_mutasi_ket CHECK (
-        jenis NOT IN ('KOREKSI','PENGEMBALIAN_PEMBATALAN') OR (keterangan IS NOT NULL AND LEN(keterangan) > 0)),
+    CONSTRAINT CK_mutasi_ket CHECK (LEN(LTRIM(RTRIM(keterangan))) > 0),
     CONSTRAINT FK_mutasi_item     FOREIGN KEY (id_item)     REFERENCES dbo.item_inventaris(id_item) ON DELETE NO ACTION,
-    CONSTRAINT FK_mutasi_pesanan  FOREIGN KEY (id_pesanan)  REFERENCES dbo.pesanan(id_pesanan)      ON DELETE NO ACTION,
     CONSTRAINT FK_mutasi_pengguna FOREIGN KEY (id_pengguna) REFERENCES dbo.pengguna(id_pengguna)    ON DELETE NO ACTION
 );
 END;
@@ -376,11 +372,6 @@ GO
 
 /* =====================================================================
    2. TABEL ADD-ON (Update Fitur Custom Menu & Resep Add-On)
-   - grup_addon          : kelompok pilihan (Kemasan, Lauk Tambahan, Level Pedas)
-   - opsi_addon          : pilihan dalam grup (termasuk is_default gratis)
-   - produk_grup_addon   : pemetaan grup yang berlaku per produk
-   - komposisi_addon     : resep bahan/kemasan per opsi add-on
-   - detail_pesanan_addon: snapshot add-on yang dipilih pada baris pesanan
    ===================================================================== */
 
 -- 2.1 grup_addon
@@ -479,10 +470,6 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_pembayaran_pending' A
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_pembayaran_verif' AND object_id = OBJECT_ID(N'dbo.pembayaran'))
     CREATE INDEX IX_pembayaran_verif
     ON dbo.pembayaran(diverifikasi_pada) WHERE status = 'DITERIMA';
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_mutasi_pesanan_item_jenis' AND object_id = OBJECT_ID(N'dbo.mutasi_stok'))
-    CREATE UNIQUE INDEX UX_mutasi_pesanan_item_jenis
-    ON dbo.mutasi_stok(id_pesanan, id_item, jenis)
-    WHERE id_pesanan IS NOT NULL AND jenis IN ('PENGURANGAN_PRODUKSI','PENGEMBALIAN_PEMBATALAN');
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_pesanan_tanggal_status' AND object_id = OBJECT_ID(N'dbo.pesanan'))
     CREATE INDEX IX_pesanan_tanggal_status    ON dbo.pesanan(tanggal_acara, status_pesanan);
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_pesanan_pelanggan' AND object_id = OBJECT_ID(N'dbo.pesanan'))
@@ -501,8 +488,6 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_riwayat_pesanan_waktu
     CREATE INDEX IX_riwayat_pesanan_waktu     ON dbo.riwayat_status_pesanan(id_pesanan, waktu);
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_mutasi_item_waktu' AND object_id = OBJECT_ID(N'dbo.mutasi_stok'))
     CREATE INDEX IX_mutasi_item_waktu         ON dbo.mutasi_stok(id_item, waktu);
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_mutasi_pesanan' AND object_id = OBJECT_ID(N'dbo.mutasi_stok'))
-    CREATE INDEX IX_mutasi_pesanan            ON dbo.mutasi_stok(id_pesanan);
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_log_entitas_waktu' AND object_id = OBJECT_ID(N'dbo.log_aktivitas'))
     CREATE INDEX IX_log_entitas_waktu         ON dbo.log_aktivitas(entitas, id_entitas, waktu);
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_log_aksi_waktu' AND object_id = OBJECT_ID(N'dbo.log_aktivitas'))
@@ -602,7 +587,7 @@ FROM dbo.pesanan p
 LEFT JOIN dbo.nota_digital n ON n.id_pesanan = p.id_pesanan;
 GO
 
--- View kebutuhan bahan/kemasan aktif (komposisi paket + komposisi add-on)
+-- View estimasi kebutuhan bahan/kemasan aktif (referensi rekap harian Admin/Owner)
 CREATE OR ALTER VIEW dbo.v_kebutuhan_aktif AS
 SELECT
     k.tanggal_acara,
@@ -984,7 +969,7 @@ GO
    8. STORED PROCEDURE & AKSES AUDIT LOG KHUSUS OWNER
    ===================================================================== */
 
--- 8.1 Pembatalan Pesanan (Customer <= 8 menit belum bayar, atau Admin/Owner + auto-restock)
+-- 8.1 Pembatalan Pesanan (Customer <= 8 menit belum bayar, atau Admin/Owner; tanpa auto-restock)
 CREATE OR ALTER PROCEDURE dbo.sp_batalkan_pesanan
     @id_pesanan         INT,
     @id_pengguna        INT,
@@ -1068,48 +1053,6 @@ BEGIN
                 di_void_oleh = @id_pengguna
             WHERE id_pesanan = @id_pesanan
               AND status = 'MENUNGGU_VERIFIKASI';
-
-            IF EXISTS (
-                   SELECT 1 FROM dbo.mutasi_stok
-                   WHERE id_pesanan = @id_pesanan AND jenis = 'PENGURANGAN_PRODUKSI')
-               AND NOT EXISTS (
-                   SELECT 1 FROM dbo.mutasi_stok
-                   WHERE id_pesanan = @id_pesanan AND jenis = 'PENGEMBALIAN_PEMBATALAN')
-            BEGIN
-                DECLARE @Kebutuhan TABLE (
-                    id_item     INT PRIMARY KEY,
-                    total_balik DECIMAL(12,3)
-                );
-
-                INSERT INTO @Kebutuhan (id_item, total_balik)
-                SELECT id_item, SUM(jumlah)
-                FROM dbo.mutasi_stok
-                WHERE id_pesanan = @id_pesanan AND jenis = 'PENGURANGAN_PRODUKSI'
-                GROUP BY id_item;
-
-                INSERT INTO dbo.mutasi_stok (
-                    id_item, jenis, jumlah, stok_sebelum, stok_sesudah,
-                    id_pesanan, keterangan, id_pengguna, waktu
-                )
-                SELECT
-                    k.id_item,
-                    N'PENGEMBALIAN_PEMBATALAN',
-                    k.total_balik,
-                    ii.stok_saat_ini,
-                    ii.stok_saat_ini + k.total_balik,
-                    @id_pesanan,
-                    @alasan_bersih,
-                    @id_pengguna,
-                    @now
-                FROM @Kebutuhan k
-                INNER JOIN dbo.item_inventaris ii WITH (UPDLOCK, ROWLOCK) ON ii.id_item = k.id_item;
-
-                UPDATE ii
-                SET ii.stok_saat_ini = ii.stok_saat_ini + k.total_balik,
-                    ii.diubah_pada   = @now
-                FROM dbo.item_inventaris ii
-                INNER JOIN @Kebutuhan k ON k.id_item = ii.id_item;
-            END
         END
 
         UPDATE dbo.pesanan
@@ -1141,7 +1084,7 @@ BEGIN
 END;
 GO
 
--- 8.2 Mulai Produksi (potong stok komposisi_paket + komposisi_addon)
+-- 8.2 Mulai Produksi (ubah status ke MULAI_DIMASAK tanpa potong stok otomatis)
 CREATE OR ALTER PROCEDURE dbo.sp_mulai_produksi
     @id_pesanan   INT,
     @id_pengguna  INT,
@@ -1155,7 +1098,6 @@ BEGIN
     DECLARE @role   NVARCHAR(20);
     DECLARE @status NVARCHAR(20);
     DECLARE @bayar  NVARCHAR(25);
-    DECLARE @kode   NVARCHAR(10);
 
     SELECT @role = role FROM dbo.pengguna WHERE id_pengguna = @id_pengguna AND aktif = 1;
     IF @role IS NULL OR @role NOT IN ('Admin', 'Owner')
@@ -1165,7 +1107,7 @@ BEGIN
 
     BEGIN TRAN;
     BEGIN TRY
-        SELECT @status = status_pesanan, @bayar = status_pembayaran, @kode = kode_pesanan
+        SELECT @status = status_pesanan, @bayar = status_pembayaran
         FROM dbo.pesanan WITH (UPDLOCK, ROWLOCK)
         WHERE id_pesanan = @id_pesanan;
 
@@ -1183,54 +1125,6 @@ BEGIN
         BEGIN
             ;THROW 51033, 'Produksi hanya dapat dimulai setelah DP diterima.', 1;
         END
-
-        IF EXISTS (SELECT 1 FROM dbo.mutasi_stok WHERE id_pesanan = @id_pesanan AND jenis = 'PENGURANGAN_PRODUKSI')
-        BEGIN
-            ;THROW 51035, 'Stok untuk pesanan ini sudah dipotong sebelumnya.', 1;
-        END
-
-        SELECT k.id_item, SUM(k.jumlah) AS total
-        INTO #kebutuhan
-        FROM (
-            SELECT kp.id_item, CAST(dp.jumlah_porsi * kp.jumlah_per_porsi AS DECIMAL(12,3)) AS jumlah
-            FROM dbo.detail_pesanan dp
-            JOIN dbo.komposisi_paket kp ON kp.id_produk = dp.id_produk
-            WHERE dp.id_pesanan = @id_pesanan
-            UNION ALL
-            SELECT ka.id_item, CAST(dp.jumlah_porsi * ka.jumlah_per_porsi AS DECIMAL(12,3)) AS jumlah
-            FROM dbo.detail_pesanan dp
-            JOIN dbo.detail_pesanan_addon dpa ON dpa.id_detail = dp.id_detail
-            JOIN dbo.komposisi_addon ka       ON ka.id_opsi = dpa.id_opsi
-            WHERE dp.id_pesanan = @id_pesanan
-        ) AS k
-        GROUP BY k.id_item;
-
-        IF EXISTS (
-            SELECT 1
-            FROM #kebutuhan k
-            JOIN dbo.item_inventaris ii WITH (UPDLOCK, ROWLOCK) ON ii.id_item = k.id_item
-            WHERE ii.stok_saat_ini < k.total
-        )
-        BEGIN
-            ;THROW 51034, 'Stok bahan atau kemasan tidak mencukupi untuk produksi ini.', 1;
-        END
-
-        INSERT INTO dbo.mutasi_stok (
-            id_item, jenis, jumlah, stok_sebelum, stok_sesudah,
-            id_pesanan, keterangan, id_pengguna, waktu
-        )
-        SELECT
-            k.id_item, N'PENGURANGAN_PRODUKSI', k.total,
-            ii.stok_saat_ini, ii.stok_saat_ini - k.total,
-            @id_pesanan, CONCAT(N'Produksi pesanan ', @kode), @id_pengguna, @now
-        FROM #kebutuhan k
-        JOIN dbo.item_inventaris ii ON ii.id_item = k.id_item;
-
-        UPDATE ii
-        SET ii.stok_saat_ini = ii.stok_saat_ini - k.total,
-            ii.diubah_pada   = @now
-        FROM dbo.item_inventaris ii
-        JOIN #kebutuhan k ON k.id_item = ii.id_item;
 
         UPDATE dbo.pesanan SET status_pesanan = 'MULAI_DIMASAK' WHERE id_pesanan = @id_pesanan;
 
@@ -1404,7 +1298,127 @@ BEGIN
 END;
 GO
 
--- 8.4 Akses Audit Log Khusus Owner (DENY SELECT langsung untuk efdi_app_user)
+-- 8.4 Pencatatan Mutasi Stok / Tutupan Pembukuan Harian oleh Admin & Owner
+--   - @jenis = 'PENAMBAHAN'         -> @nilai = jumlah bahan/kemasan masuk (+)
+--   - @jenis = 'PENGURANGAN_HARIAN' -> @nilai = jumlah pemakaian produksi harian (-)
+--   - @jenis = 'PENGURANGAN_MANUAL' -> @nilai = jumlah rusak/susut/kedaluwarsa (-)
+--   - @jenis = 'KOREKSI'            -> @nilai = STOK FISIK AKHIR hasil stock opname
+CREATE OR ALTER PROCEDURE dbo.sp_catat_mutasi_stok
+    @id_item      INT,
+    @jenis        NVARCHAR(30),
+    @nilai        DECIMAL(12,3),
+    @keterangan   NVARCHAR(255),
+    @id_pengguna  INT,
+    @alamat_ip    NVARCHAR(45)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @now          DATETIME2(0) = SYSUTCDATETIME();
+    DECLARE @role         NVARCHAR(20);
+    DECLARE @stok_lama    DECIMAL(12,3);
+    DECLARE @stok_baru    DECIMAL(12,3);
+    DECLARE @selisih      DECIMAL(12,3);
+    DECLARE @ket_bersih   NVARCHAR(255) = NULLIF(LTRIM(RTRIM(@keterangan)), N'');
+
+    SELECT @role = role FROM dbo.pengguna WHERE id_pengguna = @id_pengguna AND aktif = 1;
+    IF @role IS NULL OR @role NOT IN ('Admin', 'Owner')
+    BEGIN
+        ;THROW 51050, 'Hanya Admin atau Owner yang dapat mencatat mutasi stok.', 1;
+    END
+
+    IF @jenis NOT IN ('PENAMBAHAN', 'PENGURANGAN_HARIAN', 'PENGURANGAN_MANUAL', 'KOREKSI')
+    BEGIN
+        ;THROW 51051, 'Jenis mutasi stok tidak valid.', 1;
+    END
+
+    IF @ket_bersih IS NULL
+    BEGIN
+        ;THROW 51052, 'Keterangan mutasi / catatan rekap harian wajib diisi.', 1;
+    END
+
+    IF (@jenis <> 'KOREKSI' AND @nilai <= 0) OR (@jenis = 'KOREKSI' AND @nilai < 0)
+    BEGIN
+        ;THROW 51053, 'Nilai kuantitas mutasi tidak valid.', 1;
+    END
+
+    BEGIN TRAN;
+    BEGIN TRY
+        SELECT @stok_lama = stok_saat_ini
+        FROM dbo.item_inventaris WITH (UPDLOCK, ROWLOCK)
+        WHERE id_item = @id_item AND aktif = 1;
+
+        IF @stok_lama IS NULL
+        BEGIN
+            ;THROW 51054, 'Item inventaris tidak ditemukan atau sudah dinonaktifkan.', 1;
+        END
+
+        IF @jenis = 'PENAMBAHAN'
+        BEGIN
+            SET @selisih   = @nilai;
+            SET @stok_baru = @stok_lama + @nilai;
+        END
+        ELSE IF @jenis IN ('PENGURANGAN_HARIAN', 'PENGURANGAN_MANUAL')
+        BEGIN
+            IF @stok_lama < @nilai
+            BEGIN
+                ;THROW 51055, 'Stok saat ini tidak mencukupi untuk dikurangi sejumlah tersebut.', 1;
+            END
+            SET @selisih   = @nilai;
+            SET @stok_baru = @stok_lama - @nilai;
+        END
+        ELSE IF @jenis = 'KOREKSI'
+        BEGIN
+            IF @stok_lama = @nilai
+            BEGIN
+                ;THROW 51056, 'Stok fisik hasil koreksi sama dengan stok saat ini.', 1;
+            END
+            SET @selisih   = ABS(@nilai - @stok_lama);
+            SET @stok_baru = @nilai;
+        END
+
+        INSERT INTO dbo.mutasi_stok (
+            id_item, jenis, jumlah, stok_sebelum, stok_sesudah,
+            keterangan, id_pengguna, waktu
+        )
+        VALUES (
+            @id_item, @jenis, @selisih, @stok_lama, @stok_baru,
+            @ket_bersih, @id_pengguna, @now
+        );
+
+        UPDATE dbo.item_inventaris
+        SET stok_saat_ini = @stok_baru,
+            diubah_pada   = @now
+        WHERE id_item = @id_item;
+
+        INSERT INTO dbo.log_aktivitas (id_pengguna, aksi, entitas, id_entitas, data_lama, data_baru, alamat_ip, waktu)
+        VALUES (
+            @id_pengguna,
+            CONCAT(N'STOK_', @jenis),
+            N'ItemInventaris',
+            CAST(@id_item AS NVARCHAR(50)),
+            CONCAT(N'{"stok_saat_ini":', CAST(@stok_lama AS NVARCHAR(30)), N'}'),
+            CONCAT(
+                N'{"stok_saat_ini":', CAST(@stok_baru AS NVARCHAR(30)),
+                N',"jenis":"', @jenis,
+                N'","jumlah":', CAST(@selisih AS NVARCHAR(30)),
+                N',"keterangan":"', STRING_ESCAPE(@ket_bersih, 'json'), N'"}'
+            ),
+            @alamat_ip,
+            @now
+        );
+
+        COMMIT TRAN;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRAN;
+        ;THROW;
+    END CATCH
+END;
+GO
+
+-- 8.5 Akses Audit Log Khusus Owner (DENY SELECT langsung untuk efdi_app_user)
 IF DATABASE_PRINCIPAL_ID(N'efdi_app_user') IS NOT NULL
     DENY SELECT ON dbo.log_aktivitas TO [efdi_app_user];
 GO
@@ -1460,5 +1474,5 @@ IF DATABASE_PRINCIPAL_ID(N'efdi_app_user') IS NOT NULL
     GRANT EXECUTE ON dbo.sp_lihat_audit_log TO [efdi_app_user];
 GO
 
-PRINT 'EfdiKitchenDB 02-schema.sql selesai dijalankan (19 tabel, view, fungsi, trigger, dan SP siap).';
+PRINT 'EfdiKitchenDB 02-schema.sql selesai dijalankan (19 tabel, view, fungsi, trigger, dan 5 SP siap).';
 GO
