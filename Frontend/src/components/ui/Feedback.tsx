@@ -159,15 +159,15 @@ export const Modal: React.FC<ModalProps> = ({
         data-lenis-prevent
         className={`w-full ${maxWidthClass} max-h-[90vh] overflow-y-auto rounded-2xl border border-[#DFDBD0] bg-white p-6 shadow-xl outline-none`}
       >
-        <div className="flex items-center justify-between gap-4 border-b border-[#EEF2EC] pb-4">
-          <h2 id={titleId} className="text-lg font-bold text-[#243128]">
+        <div className="flex items-center justify-between gap-4 border-b border-[#EFECE4] pb-4">
+          <h2 id={titleId} className="font-brand text-xl font-semibold leading-snug text-[#1D2820]">
             {title}
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Tutup dialog"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[#55645A] hover:bg-[#F5F7F4] cursor-pointer"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[#525E54] hover:bg-[#F4F2EC] cursor-pointer"
           >
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
@@ -223,13 +223,13 @@ export const EmptyState: React.FC<{
   action?: React.ReactNode;
   icon?: React.ReactNode;
 }> = ({ title, description, action, icon }) => (
-  <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#CBD6C8] bg-[#F5F7F4]/60 px-6 py-12 text-center">
-    <div className="mb-3 inline-flex h-12 w-12 items-center justify-center rounded-full bg-[#EEF5EC] text-[#245C3D]">
+  <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#CFC9BC] bg-[#F4F2EC]/65 px-6 py-12 text-center">
+    <div className="mb-3 inline-flex h-12 w-12 items-center justify-center rounded-full bg-[#EBF3EA] text-[#205236]">
       {icon ?? <SearchX className="h-6 w-6" aria-hidden="true" />}
     </div>
-    <h3 className="text-base font-bold text-[#243128]">{title}</h3>
+    <h3 className="font-brand text-lg font-semibold text-[#1D2820]">{title}</h3>
     {description && (
-      <p className="mt-1.5 max-w-md text-sm text-[#55645A]">{description}</p>
+      <p className="mt-1.5 max-w-md text-sm leading-relaxed text-[#525E54]">{description}</p>
     )}
     {action && <div className="mt-5">{action}</div>}
   </div>
@@ -256,25 +256,25 @@ export const ErrorState: React.FC<{
 );
 
 export const SkeletonCard: React.FC = () => (
-  <div className="animate-pulse overflow-hidden rounded-2xl border border-[#DCE5DA] bg-white">
-    <div className="aspect-[4/3] w-full bg-[#E5ECE3]" />
+  <div className="animate-pulse overflow-hidden rounded-2xl border border-[#DFDBD0] bg-white">
+    <div className="aspect-[4/3] w-full bg-[#EFECE4]" />
     <div className="space-y-3 p-5">
-      <div className="h-5 w-2/3 rounded bg-[#E5ECE3]" />
-      <div className="h-4 w-full rounded bg-[#EEF3EC]" />
-      <div className="h-4 w-4/5 rounded bg-[#EEF3EC]" />
+      <div className="h-5 w-2/3 rounded bg-[#EFECE4]" />
+      <div className="h-4 w-full rounded bg-[#F4F2EC]" />
+      <div className="h-4 w-4/5 rounded bg-[#F4F2EC]" />
       <div className="pt-2 flex justify-between items-center">
-        <div className="h-6 w-24 rounded bg-[#E5ECE3]" />
-        <div className="h-10 w-24 rounded-lg bg-[#E5ECE3]" />
+        <div className="h-6 w-24 rounded bg-[#EFECE4]" />
+        <div className="h-10 w-24 rounded-lg bg-[#EFECE4]" />
       </div>
     </div>
   </div>
 );
 
 export const SkeletonTable: React.FC<{ rows?: number }> = ({ rows = 4 }) => (
-  <div className="animate-pulse space-y-3 rounded-2xl border border-[#DCE5DA] bg-white p-5">
-    <div className="h-8 w-full rounded bg-[#EEF3EC]" />
+  <div className="animate-pulse space-y-3 rounded-2xl border border-[#DFDBD0] bg-white p-5">
+    <div className="h-8 w-full rounded bg-[#F4F2EC]" />
     {Array.from({ length: rows }).map((_, i) => (
-      <div key={i} className="h-12 w-full rounded bg-[#F5F7F4]" />
+      <div key={i} className="h-12 w-full rounded bg-[#FBF9F5]" />
     ))}
   </div>
 );

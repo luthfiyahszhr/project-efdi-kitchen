@@ -67,12 +67,12 @@ export const CheckOrderPage: React.FC = () => {
         {myOrders.length > 0 && (
           <section className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-base font-bold text-[#243128]">
+              <h2 className="font-brand text-lg font-semibold text-[#1D2820]">
                 {currentUser?.role === 'Customer'
                   ? 'Pesanan Aktif & Riwayat Anda'
                   : 'Daftar Pesanan Terbaru (Akses Pengelola)'}
               </h2>
-              <span className="text-xs text-[#55645A]">
+              <span className="text-xs text-[#525E54]">
                 Klik kartu pesanan untuk langsung membuka status &amp; unggah bukti
               </span>
             </div>
@@ -89,20 +89,20 @@ export const CheckOrderPage: React.FC = () => {
                     key={o.id}
                     type="button"
                     onClick={() => navigate(`/pesanan/${o.kodePesanan}`)}
-                    className="flex flex-col justify-between gap-3 rounded-2xl border border-[#E2E8E0] bg-white p-4 text-left shadow-2xs transition-all duration-150 hover:-translate-y-0.5 hover:border-[#245C3D] hover:shadow-xs cursor-pointer"
+                    className="card-editorial flex flex-col justify-between gap-3 rounded-2xl p-4 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-[#205236]/60 cursor-pointer"
                   >
                     <div className="flex items-start justify-between gap-2 w-full">
                       <div>
-                        <p className="text-sm font-bold tracking-wide text-[#245C3D]">
+                        <p className="code-reference text-sm font-bold text-[#205236]">
                           {o.kodePesanan}
                         </p>
-                        <p className="text-xs text-[#55645A]">
+                        <p className="text-xs text-[#525E54]">
                           {formatTanggalIndonesia(o.tanggalAcara)} •{' '}
                           {o.namaPelanggan}
                         </p>
                       </div>
                       <ArrowRight
-                        className="h-4 w-4 text-[#245C3D]"
+                        className="h-4 w-4 text-[#205236]"
                         aria-hidden="true"
                       />
                     </div>
@@ -114,7 +114,7 @@ export const CheckOrderPage: React.FC = () => {
                           hasPendingPelunasan={pendingPel}
                         />
                       </div>
-                      <span className="text-sm font-bold text-[#243128] tabular-nums">
+                      <span className="text-sm font-bold text-[#1D2820] tabular-price">
                         {formatRupiah(o.totalHarga)}
                       </span>
                     </div>
@@ -125,11 +125,11 @@ export const CheckOrderPage: React.FC = () => {
           </section>
         )}
 
-        <div className="mx-auto max-w-xl rounded-2xl border border-[#E2E8E0] bg-white p-6 shadow-2xs sm:p-8">
-          <h1 className="text-2xl font-bold tracking-tight text-[#243128] sm:text-3xl">
+        <div className="card-editorial mx-auto max-w-xl rounded-2xl p-6 sm:p-8">
+          <h1 className="font-brand text-2xl font-bold tracking-tight text-[#1D2820] sm:text-3xl">
             Cek Status Pesanan dengan Kode
           </h1>
-          <p className="mt-1.5 text-sm text-[#55645A]">
+          <p className="mt-1.5 text-sm text-[#525E54]">
             Masukkan kode pesanan dan nomor kontak yang digunakan saat memesan.
           </p>
 
@@ -151,6 +151,7 @@ export const CheckOrderPage: React.FC = () => {
               placeholder="Contoh: EFD-A7K9P2"
               value={kodePesanan}
               onChange={(e) => setKodePesanan(e.target.value)}
+              className="code-reference uppercase"
             />
 
             <Input
@@ -160,6 +161,7 @@ export const CheckOrderPage: React.FC = () => {
               placeholder="Contoh: 081234567890"
               value={noKontak}
               onChange={(e) => setNoKontak(e.target.value)}
+              className="tabular-nums"
             />
 
             <Button type="submit" variant="primary" className="w-full">

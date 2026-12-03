@@ -19,6 +19,10 @@ export const NotaModal: React.FC<{
   const { downloadNota } = useApp();
   if (!order) return null;
   const remaining = Math.max(0, order.totalHarga - paidAmount);
+  const dpPercentSnapshot =
+    order.totalHarga > 0
+      ? Math.round((order.dpMinimumNota / order.totalHarga) * 100)
+      : null;
 
   return (
     <Modal
@@ -27,21 +31,23 @@ export const NotaModal: React.FC<{
       title={`Nota Digital — ${order.nomorNota}`}
       maxWidthClass="max-w-2xl"
     >
-      <div className="space-y-5 rounded-xl border border-[#DCE5DA] bg-white p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#DCE5DA] pb-4">
+      <div className="space-y-5 rounded-xl border border-[#DFDBD0] bg-white p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#EFECE4] pb-4">
           <div>
-            <p className="font-brand text-xl font-bold text-[#245C3D]">
+            <p className="font-brand text-xl font-bold text-[#205236]">
               Efdi Kitchen
             </p>
-            <p className="text-xs text-[#55645A]">
+            <p className="text-xs text-[#525E54]">
               Nota Digital Pemesanan Katering
             </p>
           </div>
           <div className="text-left sm:text-right">
-            <p className="text-sm font-bold text-[#243128]">{order.nomorNota}</p>
-            <p className="text-xs text-[#55645A]">
+            <p className="code-reference text-sm font-bold text-[#1D2820]">
+              {order.nomorNota}
+            </p>
+            <p className="text-xs text-[#525E54]">
               Kode Pesanan:{' '}
-              <span className="font-semibold text-[#245C3D]">
+              <span className="code-reference font-semibold text-[#205236]">
                 {order.kodePesanan}
               </span>
             </p>
@@ -50,26 +56,26 @@ export const NotaModal: React.FC<{
 
         <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
           <div className="space-y-1">
-            <p className="text-xs text-[#55645A]">Pemesan</p>
-            <p className="font-semibold text-[#243128]">{order.namaPelanggan}</p>
-            <p className="text-xs text-[#55645A]">
+            <p className="text-xs text-[#525E54]">Pemesan</p>
+            <p className="font-semibold text-[#1D2820]">{order.namaPelanggan}</p>
+            <p className="text-xs text-[#525E54] tabular-nums">
               {order.noKontak} • {order.kanal}
             </p>
           </div>
           <div className="space-y-1">
-            <p className="text-xs text-[#55645A]">Jadwal Acara / Pengambilan</p>
-            <p className="font-semibold text-[#243128]">
+            <p className="text-xs text-[#525E54]">Jadwal Acara / Pengambilan</p>
+            <p className="font-semibold text-[#1D2820]">
               {formatTanggalIndonesia(order.tanggalAcara, true)}
             </p>
-            <p className="text-xs text-[#55645A]">
+            <p className="text-xs text-[#525E54] tabular-nums">
               Pukul {formatWaktuWib(order.waktuAcara)}
             </p>
           </div>
         </div>
 
-        <div className="overflow-x-auto rounded-lg border border-[#DCE5DA]">
+        <div className="overflow-x-auto rounded-lg border border-[#DFDBD0]">
           <table className="w-full text-sm">
-            <thead className="bg-[#EEF5EC] text-[#243128]">
+            <thead className="bg-[#EBF3EA] text-[#1D2820]">
               <tr>
                 <th className="px-3 py-2 text-left font-semibold">Paket</th>
                 <th className="px-3 py-2 text-right font-semibold">Porsi</th>
@@ -77,15 +83,31 @@ export const NotaModal: React.FC<{
                 <th className="px-3 py-2 text-right font-semibold">Subtotal</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#EEF2EC]">
+            <tbody className="divide-y divide-[#EFECE4]">
               {order.items.map((item, i) => (
-                <tr key={i}>
-                  <td className="px-3 py-2.5 font-medium">{item.namaProduk}</td>
-                  <td className="px-3 py-2.5 text-right">{item.jumlahPorsi}</td>
-                  <td className="px-3 py-2.5 text-right">
+                <tr key={item.idDetail ?? i}>
+                  <td className="px-3 py-2.5">
+                    <p className="font-medium text-[#1D2820]">{item.namaProduk}</p>
+                    {item.addons && item.addons.length > 0 && (
+                      <p className="mt-0.5 text-xs text-[#525E54] tabular-price">
+                        Add-on:{' '}
+                        {item.addons
+                          .map((a) =>
+                            a.harga_tambahan > 0
+                              ? `${a.nama_opsi} (+${formatRupiah(a.harga_tambahan)})`
+                              : a.nama_opsi
+                          )
+                          .join(', ')}
+                      </p>
+                    )}
+                  </td>
+                  <td className="px-3 py-2.5 text-right tabular-nums">
+                    {item.jumlahPorsi}
+                  </td>
+                  <td className="px-3 py-2.5 text-right tabular-price">
                     {formatRupiah(item.hargaPerPorsi)}
                   </td>
-                  <td className="px-3 py-2.5 text-right font-semibold">
+                  <td className="px-3 py-2.5 text-right font-semibold tabular-price">
                     {formatRupiah(item.subtotal)}
                   </td>
                 </tr>
@@ -94,29 +116,34 @@ export const NotaModal: React.FC<{
           </table>
         </div>
 
-        <div className="space-y-2 rounded-xl bg-[#F5F7F4] p-4 text-sm">
+        <div className="space-y-2 rounded-xl bg-[#F4F2EC] p-4 text-sm">
           <div className="flex justify-between">
-            <span className="text-[#55645A]">Total Tagihan</span>
-            <span className="font-bold text-[#243128]">
+            <span className="text-[#525E54]">Total Tagihan</span>
+            <span className="font-bold text-[#1D2820] tabular-price">
               {formatRupiah(order.totalHarga)}
             </span>
           </div>
-          <div className="flex justify-between text-xs text-[#55645A]">
-            <span>DP Minimum (50%) pada Nota Awal</span>
-            <span>{formatRupiah(order.dpMinimumNota)}</span>
+          <div className="flex justify-between text-xs text-[#525E54] tabular-price">
+            <span>
+              Nominal DP Minimum pada Nota
+              {dpPercentSnapshot !== null ? ` (${dpPercentSnapshot}%)` : ''}
+            </span>
+            <span className="font-semibold text-[#1D2820]">
+              {formatRupiah(order.dpMinimumNota)}
+            </span>
           </div>
-          <div className="flex justify-between text-xs text-[#55645A]">
+          <div className="flex justify-between text-xs text-[#525E54] tabular-price">
             <span>Sisa sesuai Nota Awal</span>
             <span>{formatRupiah(order.sisaAwalNota)}</span>
           </div>
-          <div className="my-2 border-t border-[#DCE5DA]" />
+          <div className="my-2 border-t border-[#DFDBD0]" />
           <div className="flex justify-between">
-            <span className="text-[#55645A]">Pembayaran Sudah Diterima</span>
-            <span className="font-semibold text-[#137333]">
+            <span className="text-[#525E54]">Pembayaran Sudah Diterima</span>
+            <span className="font-semibold text-[#137333] tabular-price">
               {formatRupiah(paidAmount)}
             </span>
           </div>
-          <div className="flex justify-between text-base font-bold text-[#245C3D]">
+          <div className="flex justify-between text-base font-bold text-[#205236] tabular-price">
             <span>Sisa Pembayaran Saat Ini</span>
             <span>{formatRupiah(remaining)}</span>
           </div>

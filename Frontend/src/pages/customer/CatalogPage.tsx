@@ -26,15 +26,7 @@ gsap.registerPlugin(ScrollTrigger);
 
 type PriceRange = 'semua' | 'dibawah-25' | '25-35' | 'diatas-35';
 
-const PAGE_SIZE = 6;
-
-const JENIS_OPTIONS: ('Semua' | JenisPaket)[] = [
-  'Semua',
-  'Nasi Box',
-  'Tumpeng',
-  'Prasmanan',
-  'Snack Box',
-];
+const PAGE_SIZE_OPTIONS = [5, 10, 20];
 
 const PRICE_OPTIONS: { value: PriceRange; label: string }[] = [
   { value: 'semua', label: 'Semua Harga' },
@@ -47,6 +39,7 @@ export const CatalogPage: React.FC = () => {
   const {
     authReady,
     products,
+    persenDp,
     effectiveStoreStatus,
     currentUser,
     orderDraft,
@@ -57,6 +50,7 @@ export const CatalogPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [selectedJenis, setSelectedJenis] = useState<'Semua' | JenisPaket>('Semua');
   const [priceRange, setPriceRange] = useState<PriceRange>('semua');
+  const [pageSize, setPageSize] = useState<number>(10);
   const [page, setPage] = useState(1);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
 
@@ -69,15 +63,23 @@ export const CatalogPage: React.FC = () => {
     [products]
   );
 
+  const jenisOptions = useMemo<('Semua' | JenisPaket)[]>(() => {
+    const unique = Array.from(new Set(activeProducts.map((p) => p.jenis)));
+    if (unique.length === 0) {
+      return ['Semua', 'Makan Berat', 'Snack', 'Lain Lain'];
+    }
+    return ['Semua', ...unique];
+  }, [activeProducts]);
+
   const categoryCounts = useMemo(() => {
     const counts: Record<string, number> = { Semua: activeProducts.length };
-    for (const jenis of JENIS_OPTIONS) {
+    for (const jenis of jenisOptions) {
       if (jenis !== 'Semua') {
         counts[jenis] = activeProducts.filter((p) => p.jenis === jenis).length;
       }
     }
     return counts;
-  }, [activeProducts]);
+  }, [activeProducts, jenisOptions]);
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -101,13 +103,16 @@ export const CatalogPage: React.FC = () => {
     });
   }, [activeProducts, priceRange, search, selectedJenis]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredProducts.length / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(filteredProducts.length / pageSize));
   const safePage = Math.min(page, totalPages);
 
   const paginatedProducts = useMemo(() => {
-    const start = (safePage - 1) * PAGE_SIZE;
-    return filteredProducts.slice(start, start + PAGE_SIZE);
-  }, [filteredProducts, safePage]);
+    const start = (safePage - 1) * pageSize;
+    return filteredProducts.slice(start, start + pageSize);
+  }, [filteredProducts, pageSize, safePage]);
+
+  const rangeStart = filteredProducts.length === 0 ? 0 : (safePage - 1) * pageSize + 1;
+  const rangeEnd = Math.min(safePage * pageSize, filteredProducts.length);
 
   const lowestPrice = useMemo(() => {
     if (activeProducts.length === 0) return null;
@@ -172,8 +177,15 @@ export const CatalogPage: React.FC = () => {
       }
     });
 
-    return () => ctx.revert();
-  }, [paginatedProducts.length, safePage, selectedJenis, priceRange, search]);
+    const rafId = window.requestAnimationFrame(() => {
+      ScrollTrigger.refresh();
+    });
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      ctx.revert();
+    };
+  }, [paginatedProducts.length, pageSize, safePage, selectedJenis, priceRange, search]);
 
   const resetFilters = () => {
     setSearch('');
@@ -190,13 +202,30 @@ export const CatalogPage: React.FC = () => {
     });
   };
 
+  const handlePageSizeChange = (nextSize: number) => {
+    setPageSize(nextSize);
+    setPage(1);
+  };
+
   const handleOrderClick = (product: Product) => {
     if (!effectiveStoreStatus.isOpen) return;
+    const defaultAddonIds =
+      product.grupAddOn?.flatMap((group) => {
+        const def = group.opsi.filter((o) => o.is_default);
+        const maxSlice = group.maks_pilih ?? undefined;
+        if (def.length > 0) return def.slice(0, maxSlice).map((o) => o.id_opsi);
+        if (group.min_pilih > 0) return group.opsi.slice(0, group.min_pilih).map((o) => o.id_opsi);
+        return [];
+      }) ?? [];
+
     const existingItems = orderDraft?.items ?? [];
     const alreadyExists = existingItems.some((item) => item.produkId === product.id);
     const nextItems = alreadyExists
       ? existingItems
-      : [...existingItems, { produkId: product.id, jumlahPorsi: 20 }];
+      : [
+          ...existingItems,
+          { produkId: product.id, jumlahPorsi: 20, opsiAddonIds: defaultAddonIds },
+        ];
     setOrderDraft({
       items: nextItems,
       returnToAfterAuth: '/pesan',
@@ -273,7 +302,7 @@ export const CatalogPage: React.FC = () => {
                   Ketentuan DP
                 </dt>
                 <dd className="mt-0.5 text-sm font-bold text-[#1D2820] tabular-nums">
-                  Minimum 50%
+                  Minimum {persenDp}%
                 </dd>
               </div>
               <div className="px-3.5">
@@ -281,7 +310,7 @@ export const CatalogPage: React.FC = () => {
                   Katalog Aktif
                 </dt>
                 <dd className="mt-0.5 text-sm font-bold text-[#205236] tabular-nums">
-                  {activeProducts.length} Paket
+                  {activeProducts.length} Menu
                 </dd>
               </div>
             </dl>
@@ -406,10 +435,22 @@ export const CatalogPage: React.FC = () => {
               className="font-brand mt-1 text-2xl font-bold text-[#1D2820] sm:text-3xl"
             />
             <p className="mt-1 text-sm text-[#525E54] tabular-nums">
-              Menampilkan <strong className="text-[#1D2820]">{filteredProducts.length}</strong>{' '}
-              dari <strong className="text-[#1D2820]">{activeProducts.length}</strong> paket
-              aktif tersedia
-              {totalPages > 1 ? ` • Halaman ${safePage} dari ${totalPages}` : ''}.
+              {filteredProducts.length > 0 ? (
+                <>
+                  Menampilkan{' '}
+                  <strong className="font-semibold text-[#1D2820]">
+                    {rangeStart}–{rangeEnd}
+                  </strong>{' '}
+                  dari{' '}
+                  <strong className="font-semibold text-[#1D2820]">
+                    {filteredProducts.length}
+                  </strong>{' '}
+                  menu
+                  {hasActiveFilters ? ` (total ${activeProducts.length} menu aktif)` : ''}
+                </>
+              ) : (
+                <>0 dari {activeProducts.length} menu aktif sesuai filter</>
+              )}
             </p>
           </div>
 
@@ -467,7 +508,7 @@ export const CatalogPage: React.FC = () => {
               <span className="mr-1 text-xs font-semibold text-[#525E54]">
                 Jenis:
               </span>
-              {JENIS_OPTIONS.map((jenis) => {
+              {jenisOptions.map((jenis) => {
                 const active = selectedJenis === jenis;
                 const count = categoryCounts[jenis] ?? 0;
                 return (
@@ -567,8 +608,12 @@ export const CatalogPage: React.FC = () => {
                 page={safePage}
                 totalPages={totalPages}
                 totalItems={filteredProducts.length}
-                pageSize={PAGE_SIZE}
+                pageSize={pageSize}
+                itemLabel="menu"
+                pageSizeOptions={PAGE_SIZE_OPTIONS}
+                alwaysShow
                 onPageChange={handlePageChange}
+                onPageSizeChange={handlePageSizeChange}
               />
             </>
           )}
@@ -608,7 +653,7 @@ export const CatalogPage: React.FC = () => {
                   Jenis Paket
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  {JENIS_OPTIONS.map((jenis) => {
+                  {jenisOptions.map((jenis) => {
                     const active = selectedJenis === jenis;
                     return (
                       <button

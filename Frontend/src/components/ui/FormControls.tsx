@@ -64,7 +64,10 @@ export const FieldWrapper: React.FC<FieldWrapperProps> = ({
   children,
 }) => (
   <div className="flex flex-col gap-1.5">
-    <label htmlFor={id} className="text-sm font-semibold text-[#243128]">
+    <label
+      htmlFor={id}
+      className="text-[13px] font-semibold leading-snug tracking-[-0.005em] text-[#1D2820]"
+    >
       {label}
       {required && (
         <span className="ml-1 text-[#B42318]" aria-hidden="true">
@@ -74,11 +77,11 @@ export const FieldWrapper: React.FC<FieldWrapperProps> = ({
     </label>
     {children}
     {error ? (
-      <p id={`${id}-error`} role="alert" className="text-xs font-medium text-[#B42318]">
+      <p id={`${id}-error`} role="alert" className="text-xs leading-relaxed font-medium text-[#B42318]">
         {error}
       </p>
     ) : helper ? (
-      <p id={`${id}-helper`} className="text-xs text-[#55645A]">
+      <p id={`${id}-helper`} className="text-xs leading-relaxed text-[#525E54]">
         {helper}
       </p>
     ) : null}

@@ -9,11 +9,13 @@ import React, {
   useState,
 } from 'react';
 import type {
+  AdminAddonGroup,
   EffectiveStoreStatus,
   InventoryItem,
   InventoryMutationType,
   InventoryType,
   InventoryUnit,
+  MenuAddonGroup,
   OperationalSettings,
   Order,
   OrderChannel,
@@ -30,6 +32,7 @@ import { ApiError, mutateApi, postApi, resolveMediaUrl, TsdEndpoints } from '../
 
 const DEFAULT_OPERATIONAL_SETTINGS: OperationalSettings = {
   mode: 'Otomatis',
+  persenDp: 50,
   jadwal: [
     { hari: 'Senin', aktif: true, jamBuka: '08:00', jamTutup: '20:00' },
     { hari: 'Selasa', aktif: true, jamBuka: '08:00', jamTutup: '20:00' },
@@ -45,11 +48,14 @@ interface BackendBootstrap {
   currentUser: Omit<UserAccount, 'password'>;
   users: Omit<UserAccount, 'password'>[];
   products: Product[];
+  addonGroups?: AdminAddonGroup[];
   inventory: InventoryItem[];
   orders: Order[];
   payments: PaymentRecord[];
+  persenDp?: number;
   operationalSettings: {
     mode: 'OTOMATIS' | 'DIBUKA_MANUAL' | 'DITUTUP_MANUAL';
+    persenDp?: number;
     jadwal: Array<{
       hari: OperationalSettings['jadwal'][number]['hari'];
       aktif: boolean;
@@ -67,10 +73,13 @@ interface BackendProduct {
   isi_paket: string;
   harga_per_porsi: string | number;
   foto_url: string | null;
+  aktif?: boolean;
+  grupAddOn?: MenuAddonGroup[];
 }
 
 interface BackendOperationalStatus {
   status: 'BUKA' | 'TUTUP';
+  persen_dp?: number;
   mode_pemesanan: 'OTOMATIS' | 'DIBUKA_MANUAL' | 'DITUTUP_MANUAL' | null;
   jam_buka_berikutnya: string | null;
   tanpa_jadwal: boolean;
@@ -93,6 +102,22 @@ function mapOperationalStatus(status: BackendOperationalStatus): EffectiveStoreS
         ? 'Pemesanan sedang ditutup.'
         : 'Pemesanan sedang di luar jam operasional.',
     nextOpenText: status.jam_buka_berikutnya,
+  };
+}
+
+function mapBackendProduct(row: BackendProduct): Product {
+  return {
+    id: row.id_produk,
+    nama: row.nama_paket,
+    jenis: row.jenis_paket,
+    ringkasanIsi: row.isi_paket,
+    deskripsi: row.deskripsi,
+    isiLengkap: row.isi_paket.split(/\r?\n/).filter(Boolean),
+    hargaPerPorsi: Number(row.harga_per_porsi),
+    fotoUrl: resolveMediaUrl(row.foto_url),
+    aktif: row.aktif ?? true,
+    komposisi: [],
+    grupAddOn: row.grupAddOn ?? [],
   };
 }
 
@@ -123,8 +148,13 @@ export interface StockShortage {
 }
 
 export interface OrderDraft {
-  items: { produkId: number; jumlahPorsi: number }[];
+  items: { produkId: number; jumlahPorsi: number; opsiAddonIds?: number[] }[];
   returnToAfterAuth?: string;
+}
+
+export interface SearchedInventoryItem extends InventoryItem {
+  aktif: boolean;
+  info?: string | null;
 }
 
 interface AppContextValue {
@@ -155,14 +185,17 @@ interface AppContextValue {
   ) => Promise<{ ok: boolean; tempPassword?: string; error?: string }>;
 
   // Store operational status
+  persenDp: number;
   operationalSettings: OperationalSettings;
   effectiveStoreStatus: EffectiveStoreStatus;
   saveOperationalSettings: (
     settings: OperationalSettings
   ) => Promise<{ ok: boolean; error?: string }>;
 
-  // Products
+  // Products & Add-Ons
   products: Product[];
+  addonGroups: AdminAddonGroup[];
+  fetchProductDetail: (productId: number) => Promise<Product | null>;
   saveProduct: (payload: {
     id?: number;
     nama: string;
@@ -174,12 +207,28 @@ interface AppContextValue {
     fotoUrl: string;
     aktif: boolean;
     komposisi: ProductComposition[];
+    grupAddon?: Array<{ id_grup_addon: number; urutan: number }>;
   }) => Promise<{ ok: boolean; error?: string }>;
   toggleProductActive: (productId: number) => Promise<{ ok: boolean; error?: string }>;
+  attachProductAddonGroup: (
+    productId: number,
+    idGrupAddon: number,
+    urutan?: number
+  ) => Promise<{ ok: boolean; error?: string }>;
+  detachProductAddonGroup: (
+    productId: number,
+    idGrupAddon: number
+  ) => Promise<{ ok: boolean; error?: string }>;
 
   // Inventory
   inventory: InventoryItem[];
   logOpenStockInput: () => Promise<void>;
+  searchInventoryItems: (params?: {
+    kataKunci?: string;
+    aktif?: boolean;
+    page?: number;
+    pageSize?: number;
+  }) => Promise<{ items: SearchedInventoryItem[]; total: number }>;
   createInventoryItem: (payload: {
     nama: string;
     tipe: InventoryType;
@@ -187,6 +236,18 @@ interface AppContextValue {
     stokAwal: number;
     batasMinimum: number | null;
   }) => Promise<{ ok: boolean; error?: string; item?: InventoryItem }>;
+  updateInventoryItem: (payload: {
+    id: number;
+    nama: string;
+    tipe: InventoryType;
+    satuan: InventoryUnit;
+    batasMinimum: number | null;
+    aktif?: boolean;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  setInventoryItemActive: (
+    itemId: number,
+    aktif: boolean
+  ) => Promise<{ ok: boolean; error?: string }>;
   mutateInventory: (payload: {
     itemId: number;
     jenisMutasi: InventoryMutationType;
@@ -198,10 +259,12 @@ interface AppContextValue {
   // Orders & Payments
   orders: Order[];
   payments: PaymentRecord[];
+  computeOrderInventoryNeeds: (order: Order) => Map<number, number>;
   getVerifiedPaidAmount: (orderId: number) => number;
   getRemainingBalance: (order: Order) => number;
   getOrderPayments: (orderId: number) => PaymentRecord[];
   fetchPaymentProof: (paymentId: number) => Promise<string>;
+  fetchAdminOrderDetail: (orderId: number) => Promise<void>;
   downloadNota: (order: Order) => Promise<void>;
   createOrder: (payload: {
     namaPelanggan: string;
@@ -210,7 +273,7 @@ interface AppContextValue {
     tanggalAcara: string;
     waktuAcara: string;
     catatan: string;
-    items: { produkId: number; jumlahPorsi: number }[];
+    items: { produkId: number; jumlahPorsi: number; opsiAddonIds?: number[] }[];
   }) => Promise<{ ok: boolean; error?: string; order?: Order }>;
   uploadPaymentProof: (payload: {
     orderId: number;
@@ -262,6 +325,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   const lastActivityRef = useRef<number>(0);
   const [orderDraft, setOrderDraft] = useState<OrderDraft | null>(null);
 
+  const [persenDp, setPersenDp] = useState<number>(50);
   const [operationalSettings, setOperationalSettings] =
     useState<OperationalSettings>(DEFAULT_OPERATIONAL_SETTINGS);
   const [storeStatus, setStoreStatus] = useState<EffectiveStoreStatus>({
@@ -271,6 +335,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     nextOpenText: null,
   });
   const [products, setProducts] = useState<Product[]>([]);
+  const [addonGroups, setAddonGroups] = useState<AdminAddonGroup[]>([]);
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
@@ -290,16 +355,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     setProducts(data.products.map((product) => ({
       ...product,
       fotoUrl: resolveMediaUrl(product.fotoUrl),
+      grupAddOn: product.grupAddOn ?? [],
+      produkGrupAddOn: product.produkGrupAddOn ?? [],
     })));
-    setInventory(data.inventory);
+    setAddonGroups(data.addonGroups ?? []);
+    setInventory(data.inventory.map((inv) => ({ ...inv, aktif: inv.aktif ?? true })));
     setOrders(data.orders);
     setPayments(data.payments.map((payment) => ({
       ...payment,
       buktiUrl: payment.buktiUrl ? resolveMediaUrl(payment.buktiUrl) : undefined,
     })));
+    if (typeof data.persenDp === 'number') {
+      setPersenDp(data.persenDp);
+    }
     if (data.operationalSettings) {
+      const nextPersenDp = data.operationalSettings.persenDp ?? data.persenDp ?? 50;
+      setPersenDp(nextPersenDp);
       setOperationalSettings({
         mode: mapOperationalMode(data.operationalSettings.mode),
+        persenDp: nextPersenDp,
         jadwal: data.operationalSettings.jadwal,
       });
     }
@@ -349,18 +423,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       }
 
       if (catalogResult.status === 'fulfilled' && sessionResult.status !== 'fulfilled') {
-        setProducts(catalogResult.value.produk.map((row) => ({
-              id: row.id_produk,
-              nama: row.nama_paket,
-              jenis: row.jenis_paket,
-              ringkasanIsi: row.isi_paket,
-              deskripsi: row.deskripsi,
-              isiLengkap: row.isi_paket.split(/\r?\n/).filter(Boolean),
-              hargaPerPorsi: Number(row.harga_per_porsi),
-              fotoUrl: resolveMediaUrl(row.foto_url),
-              aktif: true,
-              komposisi: [],
-            })));
+        setProducts(catalogResult.value.produk.map(mapBackendProduct));
       } else if (catalogResult.status === 'rejected') {
         report({
           type: 'error',
@@ -373,6 +436,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 
       if (statusResult.status === 'fulfilled') {
         setStoreStatus(mapOperationalStatus(statusResult.value));
+        if (typeof statusResult.value.persen_dp === 'number') {
+          setPersenDp(statusResult.value.persen_dp);
+        }
       } else {
         setStoreStatus({
           isOpen: false,
@@ -489,7 +555,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         }
         return {
           ok: false,
-          error: error instanceof Error ? error.message : 'Email/username atau kata sandi tidak sesuai.',
+          error: error instanceof Error ? error.message : 'Alamat email atau kata sandi tidak sesuai.',
         };
       }
     },
@@ -562,12 +628,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         }
       }
       try {
-        await mutateApi('PUT', TsdEndpoints.admin.simpanOperasional, {
+        const result = await mutateApi<{
+          mode_pemesanan: string;
+          status: string;
+          persen_dp?: number;
+        }>('PUT', TsdEndpoints.admin.simpanOperasional, {
           mode_pemesanan: settings.mode === 'Otomatis'
             ? 'OTOMATIS'
             : settings.mode === 'Dibuka Manual'
               ? 'DIBUKA_MANUAL'
               : 'DITUTUP_MANUAL',
+          ...(typeof settings.persenDp === 'number' ? { persen_dp: settings.persenDp } : {}),
           jadwal: settings.jadwal.map((day) => ({
             hari: day.hari,
             aktif: day.aktif,
@@ -575,13 +646,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
             jam_tutup: day.aktif ? day.jamTutup : null,
           })),
         });
-        setOperationalSettings(settings);
+        const nextPersenDp = typeof result.persen_dp === 'number'
+          ? result.persen_dp
+          : (settings.persenDp ?? persenDp);
+        setPersenDp(nextPersenDp);
+        setOperationalSettings({ ...settings, persenDp: nextPersenDp });
         const status = await postApi<BackendOperationalStatus>(TsdEndpoints.operasional.status);
         setStoreStatus(mapOperationalStatus(status));
         pushToast({
           type: 'success',
           title: 'Pengaturan Disimpan',
-          message: 'Jadwal dan mode pemesanan Efdi Kitchen berhasil diperbarui.',
+          message: 'Jadwal, mode pemesanan, dan konfigurasi DP Efdi Kitchen berhasil diperbarui.',
         });
         return { ok: true };
       } catch (error) {
@@ -591,8 +666,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         };
       }
     },
-    [pushToast]
+    [persenDp, pushToast]
   );
+
+  const fetchProductDetail = useCallback(async (productId: number): Promise<Product | null> => {
+    try {
+      const detail = await postApi<BackendProduct & { aktif?: boolean }>(
+        TsdEndpoints.katalog.detail(productId)
+      );
+      const mapped = mapBackendProduct(detail);
+      setProducts((prev) => {
+        const exists = prev.some((item) => item.id === productId);
+        if (!exists) return [...prev, mapped];
+        return prev.map((item) =>
+          item.id === productId
+            ? {
+                ...item,
+                nama: mapped.nama,
+                jenis: mapped.jenis,
+                ringkasanIsi: mapped.ringkasanIsi,
+                deskripsi: mapped.deskripsi,
+                isiLengkap: mapped.isiLengkap,
+                hargaPerPorsi: mapped.hargaPerPorsi,
+                fotoUrl: detail.foto_url ? mapped.fotoUrl : item.fotoUrl,
+                grupAddOn: mapped.grupAddOn,
+              }
+            : item
+        );
+      });
+      return mapped;
+    } catch {
+      return null;
+    }
+  }, []);
 
   const saveProduct = useCallback(
     async (payload: {
@@ -606,6 +712,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       fotoUrl: string;
       aktif: boolean;
       komposisi: ProductComposition[];
+      grupAddon?: Array<{ id_grup_addon: number; urutan: number }>;
     }) => {
       const nameNorm = payload.nama.trim().toLowerCase();
       if (!nameNorm) {
@@ -640,6 +747,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
             id_item: composition.itemId,
             jumlah_per_porsi: String(composition.jumlahPerPorsi),
           })),
+          ...(payload.grupAddon !== undefined ? { grup_addon: payload.grupAddon } : {}),
         }));
         if (payload.fotoUrl.startsWith('data:')) {
           formData.append('foto', dataUrlToFile(payload.fotoUrl, `${payload.nama}.jpg`));
@@ -700,6 +808,53 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     [products, pushToast, refreshBootstrap]
   );
 
+  const attachProductAddonGroup = useCallback(
+    async (productId: number, idGrupAddon: number, urutan = 1) => {
+      try {
+        await postApi(TsdEndpoints.admin.produkGrupAddon(productId), {
+          id_grup_addon: idGrupAddon,
+          urutan,
+        });
+        await refreshBootstrap();
+        pushToast({
+          type: 'success',
+          title: 'Grup Add-On Dipasang',
+          message: 'Pemetaan grup add-on pada produk berhasil disimpan.',
+        });
+        return { ok: true };
+      } catch (error) {
+        return {
+          ok: false,
+          error: error instanceof Error ? error.message : 'Gagal memasang grup add-on.',
+        };
+      }
+    },
+    [pushToast, refreshBootstrap]
+  );
+
+  const detachProductAddonGroup = useCallback(
+    async (productId: number, idGrupAddon: number) => {
+      try {
+        await mutateApi('PATCH', TsdEndpoints.admin.produkGrupAddon(productId), {
+          id_grup_addon: idGrupAddon,
+        });
+        await refreshBootstrap();
+        pushToast({
+          type: 'info',
+          title: 'Grup Add-On Dinonaktifkan',
+          message: 'Pemetaan grup add-on pada produk telah dinonaktifkan.',
+        });
+        return { ok: true };
+      } catch (error) {
+        return {
+          ok: false,
+          error: error instanceof Error ? error.message : 'Gagal menonaktifkan grup add-on.',
+        };
+      }
+    },
+    [pushToast, refreshBootstrap]
+  );
+
   const logOpenStockInput = useCallback(async () => {
     try {
       await postApi(TsdEndpoints.admin.bukaInputStok);
@@ -707,6 +862,53 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       // Non-blocking audit log call before navigating to /admin/stok
     }
   }, []);
+
+  const searchInventoryItems = useCallback(
+    async (params?: {
+      kataKunci?: string;
+      aktif?: boolean;
+      page?: number;
+      pageSize?: number;
+    }) => {
+      const response = await postApi<{
+        items: Array<{
+          id_item: number;
+          nama_item: string;
+          tipe: 'BAHAN_BAKU' | 'KEMASAN';
+          satuan: InventoryUnit;
+          stok_saat_ini: string;
+          batas_minimum: string | null;
+          aktif: boolean;
+          info?: string | null;
+        }>;
+        meta: { page: number; page_size: number; total: number };
+      }>(TsdEndpoints.admin.cariStok, {
+        kata_kunci: params?.kataKunci ?? '',
+        aktif: params?.aktif ?? true,
+        page: params?.page ?? 1,
+        page_size: Math.min(100, Math.max(1, params?.pageSize ?? 100)),
+      });
+
+      const knownMap = new Map(inventory.map((inv) => [inv.id, inv]));
+      const items: SearchedInventoryItem[] = response.items.map((row) => {
+        const known = knownMap.get(row.id_item);
+        return {
+          id: row.id_item,
+          nama: row.nama_item,
+          tipe: row.tipe === 'BAHAN_BAKU' ? 'Bahan Baku' : 'Kemasan',
+          satuan: row.satuan,
+          stok: Number(row.stok_saat_ini),
+          batasMinimum: row.batas_minimum === null ? null : Number(row.batas_minimum),
+          sudahDigunakan: known?.sudahDigunakan ?? false,
+          aktif: Boolean(row.aktif),
+          info: row.info ?? null,
+        };
+      });
+
+      return { items, total: response.meta.total };
+    },
+    [inventory]
+  );
 
   const createInventoryItem = useCallback(
     async (payload: {
@@ -759,6 +961,68 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       }
     },
     [inventory, pushToast, refreshBootstrap]
+  );
+
+  const updateInventoryItem = useCallback(
+    async (payload: {
+      id: number;
+      nama: string;
+      tipe: InventoryType;
+      satuan: InventoryUnit;
+      batasMinimum: number | null;
+      aktif?: boolean;
+    }) => {
+      const nameNorm = payload.nama.trim();
+      if (!nameNorm) return { ok: false, error: 'Nama item wajib diisi.' };
+      if (payload.batasMinimum !== null && payload.batasMinimum < 0) {
+        return { ok: false, error: 'Batas minimum tidak boleh negatif.' };
+      }
+      try {
+        await mutateApi('PUT', TsdEndpoints.admin.ubahItem(payload.id), {
+          nama_item: nameNorm,
+          tipe: payload.tipe === 'Bahan Baku' ? 'BAHAN_BAKU' : 'KEMASAN',
+          satuan: payload.satuan,
+          batas_minimum: payload.batasMinimum === null ? null : payload.batasMinimum.toFixed(3),
+          aktif: payload.aktif ?? true,
+        });
+        await refreshBootstrap();
+        pushToast({
+          type: 'success',
+          title: 'Item Diperbarui',
+          message: `${nameNorm} berhasil diperbarui.`,
+        });
+        return { ok: true };
+      } catch (error) {
+        return {
+          ok: false,
+          error: error instanceof Error ? error.message : 'Gagal memperbarui detail item.',
+        };
+      }
+    },
+    [pushToast, refreshBootstrap]
+  );
+
+  const setInventoryItemActive = useCallback(
+    async (itemId: number, aktif: boolean) => {
+      try {
+        await mutateApi('PATCH', TsdEndpoints.admin.aktifItem(itemId), { aktif });
+        await refreshBootstrap();
+        pushToast({
+          type: aktif ? 'success' : 'info',
+          title: aktif ? 'Item Dipulihkan' : 'Item Dinonaktifkan',
+          message: aktif
+            ? 'Item inventaris kembali aktif di daftar stok.'
+            : 'Item inventaris dinonaktifkan tanpa menghapus riwayat transaksi.',
+        });
+        return { ok: true };
+      } catch (error) {
+        return {
+          ok: false,
+          error: error instanceof Error ? error.message : 'Status item gagal diperbarui.',
+        };
+      }
+    },
+    [pushToast, refreshBootstrap]
   );
 
   const mutateInventory = useCallback(
@@ -843,6 +1107,59 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     return `data:${result.mime_type};base64,${result.content_base64}`;
   }, []);
 
+  const fetchAdminOrderDetail = useCallback(async (orderId: number) => {
+    try {
+      const detail = await postApi<{
+        id_pesanan: number;
+        nomor_nota: string | null;
+        nominal_dp: string | null;
+        sisa_nota: string | null;
+        total_harga: string;
+        rincian: Array<{
+          id_detail: number;
+          id_produk: number;
+          nama_paket: string;
+          jenis_paket: Product['jenis'];
+          jumlah_porsi: number;
+          harga_satuan: string;
+          subtotal: string;
+          addons: Array<{ id_opsi: number; nama_opsi: string; harga_tambahan: string | number }>;
+        }>;
+      }>(TsdEndpoints.admin.detailPesanan(orderId));
+
+      setOrders((prev) =>
+        prev.map((order) => {
+          if (order.id !== orderId) return order;
+          return {
+            ...order,
+            nomorNota: detail.nomor_nota ?? order.nomorNota,
+            totalHarga: Number(detail.total_harga),
+            dpMinimumNota:
+              detail.nominal_dp !== null ? Number(detail.nominal_dp) : order.dpMinimumNota,
+            sisaAwalNota:
+              detail.sisa_nota !== null ? Number(detail.sisa_nota) : order.sisaAwalNota,
+            items: detail.rincian.map((row) => ({
+              idDetail: row.id_detail,
+              produkId: row.id_produk,
+              namaProduk: row.nama_paket,
+              jenisPaket: row.jenis_paket,
+              hargaPerPorsi: Number(row.harga_satuan),
+              jumlahPorsi: row.jumlah_porsi,
+              subtotal: Number(row.subtotal),
+              addons: row.addons.map((addon) => ({
+                id_opsi: addon.id_opsi,
+                nama_opsi: addon.nama_opsi,
+                harga_tambahan: Number(addon.harga_tambahan),
+              })),
+            })),
+          };
+        })
+      );
+    } catch {
+      // Non-blocking fallback when bootstrap already loaded order items
+    }
+  }, []);
+
   const downloadNota = useCallback(async (order: Order) => {
     try {
       const lookup = currentUser?.role === 'Customer'
@@ -897,7 +1214,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       tanggalAcara: string;
       waktuAcara: string;
       catatan: string;
-      items: { produkId: number; jumlahPorsi: number }[];
+      items: { produkId: number; jumlahPorsi: number; opsiAddonIds?: number[] }[];
     }) => {
       if (!effectiveStoreStatus.isOpen) {
         return {
@@ -916,6 +1233,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           kode_pesanan: string;
           status_pesanan: string;
           total_tagihan: string;
+          nominal_dp?: string;
+          sisa_pembayaran?: string;
+          persen_dp?: number;
+          rincian?: Array<{
+            id_detail: number;
+            id_produk: number;
+            nama_paket: string;
+            jumlah_porsi: number;
+            harga_satuan: string;
+            subtotal: string;
+            addons?: Array<{ id_opsi: number; nama_opsi: string; harga_tambahan: string | number }>;
+          }>;
           nota: { nomor_nota: string; nominal_dp: string; sisa_pembayaran: string };
         }>(TsdEndpoints.pesanan.buat, {
           nama_pelanggan: payload.namaPelanggan.trim(),
@@ -927,20 +1256,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           detail: payload.items.map((item) => ({
             id_produk: item.produkId,
             jumlah_porsi: item.jumlahPorsi,
+            opsi_addon_ids: item.opsiAddonIds ?? [],
           })),
         });
-        const builtItems = payload.items.map((row) => {
-          const product = products.find((item) => item.id === row.produkId);
-          if (!product) throw new Error('Paket yang dipesan tidak ditemukan pada katalog.');
-          return {
-            produkId: product.id,
-            namaProduk: product.nama,
-            jenisPaket: product.jenis,
-            hargaPerPorsi: product.hargaPerPorsi,
-            jumlahPorsi: row.jumlahPorsi,
-            subtotal: product.hargaPerPorsi * row.jumlahPorsi,
-          };
-        });
+        const builtItems = response.rincian
+          ? response.rincian.map((row) => {
+              const product = products.find((item) => item.id === row.id_produk);
+              return {
+                idDetail: row.id_detail,
+                produkId: row.id_produk,
+                namaProduk: row.nama_paket,
+                jenisPaket: product?.jenis ?? 'Makan Berat',
+                hargaPerPorsi: Number(row.harga_satuan),
+                jumlahPorsi: row.jumlah_porsi,
+                subtotal: Number(row.subtotal),
+                addons: (row.addons ?? []).map((addon) => ({
+                  id_opsi: addon.id_opsi,
+                  nama_opsi: addon.nama_opsi,
+                  harga_tambahan: Number(addon.harga_tambahan),
+                })),
+              };
+            })
+          : payload.items.map((row) => {
+              const product = products.find((item) => item.id === row.produkId);
+              if (!product) throw new Error('Paket yang dipesan tidak ditemukan pada katalog.');
+              return {
+                produkId: product.id,
+                namaProduk: product.nama,
+                jenisPaket: product.jenis,
+                hargaPerPorsi: product.hargaPerPorsi,
+                jumlahPorsi: row.jumlahPorsi,
+                subtotal: product.hargaPerPorsi * row.jumlahPorsi,
+                addons: [],
+              };
+            });
         const totalHarga = Number(response.total_tagihan);
         const createdAt = new Date().toISOString();
         const newOrder: Order = {
@@ -1183,20 +1532,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   const computeOrderInventoryNeeds = useCallback(
     (order: Order) => {
       const map = new Map<number, number>();
+      const addonRecipeMap = new Map<number, Array<{ id_item: number; jumlah_per_porsi: number }>>();
+      for (const group of addonGroups) {
+        for (const opt of group.opsi) {
+          addonRecipeMap.set(
+            opt.id_opsi,
+            (opt.komposisi ?? []).map((comp) => ({
+              id_item: comp.id_item,
+              jumlah_per_porsi: Number(comp.jumlah_per_porsi),
+            }))
+          );
+        }
+      }
+
       for (const line of order.items) {
         const prod = products.find((p) => p.id === line.produkId);
-        if (!prod) continue;
-        for (const comp of prod.komposisi) {
-          const prev = map.get(comp.itemId) ?? 0;
-          map.set(
-            comp.itemId,
-            Number((prev + comp.jumlahPerPorsi * line.jumlahPorsi).toFixed(3))
-          );
+        if (prod) {
+          for (const comp of prod.komposisi) {
+            const prev = map.get(comp.itemId) ?? 0;
+            map.set(
+              comp.itemId,
+              Number((prev + comp.jumlahPerPorsi * line.jumlahPorsi).toFixed(3))
+            );
+          }
+        }
+        if (line.addons && line.addons.length > 0) {
+          for (const addon of line.addons) {
+            const recipe = addonRecipeMap.get(addon.id_opsi) ?? [];
+            for (const comp of recipe) {
+              const prev = map.get(comp.id_item) ?? 0;
+              map.set(
+                comp.id_item,
+                Number((prev + comp.jumlah_per_porsi * line.jumlahPorsi).toFixed(3))
+              );
+            }
+          }
         }
       }
       return map;
     },
-    [products]
+    [addonGroups, products]
   );
 
   const advanceOrderStatus = useCallback(
@@ -1418,22 +1793,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       logout,
       simulateSessionExpired,
       resetCustomerPassword,
+      persenDp,
       operationalSettings,
       effectiveStoreStatus,
       saveOperationalSettings,
       products,
+      addonGroups,
+      fetchProductDetail,
       saveProduct,
       toggleProductActive,
+      attachProductAddonGroup,
+      detachProductAddonGroup,
       inventory,
       logOpenStockInput,
+      searchInventoryItems,
       createInventoryItem,
+      updateInventoryItem,
+      setInventoryItemActive,
       mutateInventory,
       orders,
       payments,
+      computeOrderInventoryNeeds,
       getVerifiedPaidAmount,
       getRemainingBalance,
       getOrderPayments,
       fetchPaymentProof,
+      fetchAdminOrderDetail,
       downloadNota,
       createOrder,
       uploadPaymentProof,
@@ -1459,22 +1844,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       logout,
       simulateSessionExpired,
       resetCustomerPassword,
+      persenDp,
       operationalSettings,
       effectiveStoreStatus,
       saveOperationalSettings,
       products,
+      addonGroups,
+      fetchProductDetail,
       saveProduct,
       toggleProductActive,
+      attachProductAddonGroup,
+      detachProductAddonGroup,
       inventory,
       logOpenStockInput,
+      searchInventoryItems,
       createInventoryItem,
+      updateInventoryItem,
+      setInventoryItemActive,
       mutateInventory,
       orders,
       payments,
+      computeOrderInventoryNeeds,
       getVerifiedPaidAmount,
       getRemainingBalance,
       getOrderPayments,
       fetchPaymentProof,
+      fetchAdminOrderDetail,
       downloadNota,
       createOrder,
       uploadPaymentProof,

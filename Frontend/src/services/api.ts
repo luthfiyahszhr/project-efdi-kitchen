@@ -12,12 +12,19 @@ let csrfRequest: Promise<void> | null = null;
 export class ApiError extends Error {
   readonly status: number;
   readonly code?: string;
+  readonly fields?: Record<string, string>;
 
-  constructor(message: string, status: number, code?: string) {
+  constructor(
+    message: string,
+    status: number,
+    code?: string,
+    fields?: Record<string, string>
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
+    this.fields = fields;
   }
 }
 
@@ -98,7 +105,8 @@ async function requestApi<TResponse>(
       throw new ApiError(
         payload.error?.message || 'Permintaan ke server gagal.',
         response.status,
-        payload.error?.code
+        payload.error?.code,
+        payload.error?.fields
       );
     }
     return payload.data;
@@ -145,20 +153,29 @@ export const TsdEndpoints = {
   },
   admin: {
     cariPesanan: '/admin/pesanan/cari',
+    detailPesanan: (idPesanan: number) => `/admin/pesanan/${idPesanan}/detail`,
     ubahStatusPesanan: (idPesanan: number) => `/admin/pesanan/${idPesanan}/status`,
     cariPembayaran: '/admin/pembayaran/cari',
     buktiPembayaran: (idPembayaran: number) => `/admin/pembayaran/${idPembayaran}/bukti`,
     verifikasiPembayaran: (idPembayaran: number) =>
       `/admin/pembayaran/${idPembayaran}/verifikasi`,
     catatTunai: (idPesanan: number) => `/admin/pesanan/${idPesanan}/pembayaran/tunai`,
-    cariProduk: '/admin/produk/cari',
     buatProduk: '/admin/produk',
     ubahProduk: (idProduk: number) => `/admin/produk/${idProduk}`,
     aktifProduk: (idProduk: number) => `/admin/produk/${idProduk}/aktif`,
+    produkGrupAddon: (idProduk: number) => `/admin/produk/${idProduk}/grup-addon`,
+    cariGrupAddon: '/admin/grup-addon/cari',
+    buatGrupAddon: '/admin/grup-addon',
+    ubahGrupAddon: (idGrupAddon: number) => `/admin/grup-addon/${idGrupAddon}`,
+    cariOpsiAddon: '/admin/opsi-addon/cari',
+    buatOpsiAddon: '/admin/opsi-addon',
+    ubahOpsiAddon: (idOpsi: number) => `/admin/opsi-addon/${idOpsi}`,
     hitungKebutuhan: '/admin/kebutuhan/hitung',
     bukaInputStok: '/admin/kebutuhan/input-stok',
     cariStok: '/admin/stok/cari',
     buatItem: '/admin/item',
+    ubahItem: (idItem: number) => `/admin/item/${idItem}`,
+    aktifItem: (idItem: number) => `/admin/item/${idItem}/aktif`,
     mutasiStok: (idItem: number) => `/admin/stok/${idItem}/mutasi`,
     batasMinimum: (idItem: number) => `/admin/stok/${idItem}/batas-minimum`,
     detailOperasional: '/admin/operasional/detail',

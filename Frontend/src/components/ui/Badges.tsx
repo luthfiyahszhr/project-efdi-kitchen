@@ -42,9 +42,9 @@ export const OrderStatusBadge: React.FC<{ status: OrderStatus }> = ({ status }) 
       icon: <ChefHat className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />,
     },
     'Sedang Dipacking': {
-      bg: 'bg-[#EEF5EC]',
-      text: 'text-[#245C3D]',
-      border: 'border-[#C5DEC1]',
+      bg: 'bg-[#EBF3EA]',
+      text: 'text-[#205236]',
+      border: 'border-[#C6D9C3]',
       icon: <PackageOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />,
     },
     'Siap Diambil': {
@@ -54,9 +54,9 @@ export const OrderStatusBadge: React.FC<{ status: OrderStatus }> = ({ status }) 
       icon: <PackageCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />,
     },
     'Pesanan Selesai': {
-      bg: 'bg-[#245C3D]',
+      bg: 'bg-[#205236]',
       text: 'text-white',
-      border: 'border-[#245C3D]',
+      border: 'border-[#205236]',
       icon: <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />,
     },
     Dibatalkan: {
@@ -70,7 +70,7 @@ export const OrderStatusBadge: React.FC<{ status: OrderStatus }> = ({ status }) 
   const s = styles[status];
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold whitespace-nowrap ${s.bg} ${s.text} ${s.border}`}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-semibold leading-none tracking-[0.01em] whitespace-nowrap ${s.bg} ${s.text} ${s.border}`}
     >
       {s.icon}
       <span>{status}</span>
@@ -99,9 +99,9 @@ export const PaymentStatusBadge: React.FC<{
       icon: <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />,
     },
     'DP Diterima': {
-      bg: 'bg-[#EEF5EC]',
-      text: 'text-[#245C3D]',
-      border: 'border-[#C5DEC1]',
+      bg: 'bg-[#EBF3EA]',
+      text: 'text-[#205236]',
+      border: 'border-[#C6D9C3]',
       icon: <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />,
     },
     Lunas: {
@@ -116,7 +116,7 @@ export const PaymentStatusBadge: React.FC<{
   return (
     <div className="inline-flex flex-col items-start gap-1">
       <span
-        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold whitespace-nowrap ${s.bg} ${s.text} ${s.border}`}
+        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-semibold leading-none tracking-[0.01em] whitespace-nowrap ${s.bg} ${s.text} ${s.border}`}
       >
         {s.icon}
         <span>{status}</span>
@@ -158,7 +158,7 @@ export const PaymentRecordBadge: React.FC<{ status: PaymentRecordStatus }> = ({
   const cfg = map[status];
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold whitespace-nowrap ${cfg.cls}`}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-semibold leading-none tracking-[0.01em] whitespace-nowrap ${cfg.cls}`}
     >
       {cfg.icon}
       <span>{status}</span>

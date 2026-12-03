@@ -44,6 +44,7 @@ export const AdminOrdersPage: React.FC = () => {
     payments,
     getVerifiedPaidAmount,
     getRemainingBalance,
+    fetchAdminOrderDetail,
     advanceOrderStatus,
     cancelOrderByAdmin,
     downloadNota,
@@ -96,6 +97,7 @@ export const AdminOrdersPage: React.FC = () => {
     setSelectedOrderId(order.id);
     setShortages([]);
     setStatusError('');
+    void fetchAdminOrderDetail(order.id);
   };
 
   const handleAdvance = async (orderId: number) => {
@@ -243,32 +245,32 @@ export const AdminOrdersPage: React.FC = () => {
                   <div key={o.id} className="p-4 space-y-3">
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <p className="font-mono text-sm font-bold text-[#245C3D]">
+                        <p className="code-reference text-sm font-bold text-[#205236]">
                           {o.kodePesanan}
                         </p>
-                        <p className="text-sm font-semibold text-[#243128]">
+                        <p className="text-sm font-semibold text-[#1D2820]">
                           {o.namaPelanggan}{' '}
-                          <span className="font-normal text-xs text-[#55645A]">
+                          <span className="font-normal text-xs text-[#525E54] tabular-nums">
                             ({o.noKontak})
                           </span>
                         </p>
                       </div>
-                      <span className="rounded-full bg-[#F5F7F4] px-2.5 py-0.5 text-xs font-semibold text-[#243128]">
+                      <span className="rounded-full bg-[#F4F2EC] px-2.5 py-0.5 text-xs font-semibold text-[#1D2820]">
                         {o.kanal}
                       </span>
                     </div>
 
-                    <p className="text-xs text-[#243128]">
+                    <p className="text-xs text-[#1D2820] tabular-nums">
                       <strong>{totalPorsi} porsi:</strong>{' '}
                       {o.items.map((it) => it.namaProduk).join(', ')}
                     </p>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#55645A]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#525E54] tabular-nums">
                       <span>
-                        Acara: <strong className="text-[#243128]">{formatTanggalIndonesia(o.tanggalAcara)}</strong> •{' '}
+                        Acara: <strong className="text-[#1D2820]">{formatTanggalIndonesia(o.tanggalAcara)}</strong> •{' '}
                         {formatWaktuWib(o.waktuAcara)}
                       </span>
-                      <span className="font-bold text-[#243128]">
+                      <span className="font-bold text-[#1D2820] tabular-price">
                         {formatRupiah(o.totalHarga)}
                       </span>
                     </div>
@@ -324,27 +326,27 @@ export const AdminOrdersPage: React.FC = () => {
                         p.status === 'Menunggu Verifikasi'
                     );
                     return (
-                      <tr key={o.id} className="hover:bg-[#F5F7F4]/70">
-                        <td className="px-4 py-3 font-mono text-xs font-bold text-[#245C3D] whitespace-nowrap">
+                      <tr key={o.id} className="hover:bg-[#FBF9F5]">
+                        <td className="code-reference px-4 py-3 text-xs font-bold text-[#205236] whitespace-nowrap">
                           {o.kodePesanan}
                         </td>
                         <td className="px-4 py-3">
-                          <p className="font-semibold text-[#243128]">
+                          <p className="font-semibold text-[#1D2820]">
                             {o.namaPelanggan}
                           </p>
-                          <p className="text-xs text-[#55645A]">{o.noKontak}</p>
+                          <p className="text-xs text-[#525E54] tabular-nums">{o.noKontak}</p>
                         </td>
-                        <td className="px-4 py-3 text-xs text-[#243128]">
+                        <td className="px-4 py-3 text-xs text-[#1D2820]">
                           {o.items.map((it) => it.namaProduk).join(', ')}
                         </td>
-                        <td className="px-4 py-3 text-right font-semibold whitespace-nowrap">
+                        <td className="px-4 py-3 text-right font-semibold whitespace-nowrap tabular-nums">
                           {totalPorsi}
                         </td>
-                        <td className="px-4 py-3 text-xs whitespace-nowrap">
-                          <p className="font-medium text-[#243128]">
+                        <td className="px-4 py-3 text-xs whitespace-nowrap tabular-nums">
+                          <p className="font-medium text-[#1D2820]">
                             {formatTanggalIndonesia(o.tanggalAcara)}
                           </p>
-                          <p className="text-[#55645A]">
+                          <p className="text-[#525E54]">
                             {formatWaktuWib(o.waktuAcara)}
                           </p>
                         </td>
@@ -422,15 +424,18 @@ export const AdminOrdersPage: React.FC = () => {
 
           return (
             <div className="space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F5F7F4] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F4F2EC] p-4">
                 <div>
-                  <p className="text-xs text-[#55645A]">
-                    {selectedOrder.nomorNota} • {selectedOrder.kanal}
+                  <p className="text-xs text-[#525E54]">
+                    <span className="code-reference font-semibold text-[#1D2820]">
+                      {selectedOrder.nomorNota}
+                    </span>{' '}
+                    • {selectedOrder.kanal}
                   </p>
-                  <p className="text-base font-bold text-[#243128]">
+                  <p className="text-base font-bold text-[#1D2820] tabular-nums">
                     {selectedOrder.namaPelanggan} ({selectedOrder.noKontak})
                   </p>
-                  <p className="text-xs text-[#55645A]">
+                  <p className="text-xs text-[#525E54] tabular-nums">
                     Acara: {formatTanggalIndonesia(selectedOrder.tanggalAcara, true)} •{' '}
                     {formatWaktuWib(selectedOrder.waktuAcara)}
                   </p>
@@ -496,28 +501,54 @@ export const AdminOrdersPage: React.FC = () => {
                 </div>
               )}
 
-              <div className="rounded-xl border border-[#DCE5DA] p-4 space-y-2 text-sm">
+              <div className="rounded-xl border border-[#DFDBD0] p-4 space-y-2.5 text-sm">
                 {selectedOrder.items.map((it, idx) => (
-                  <div key={idx} className="flex justify-between">
-                    <span>
-                      {it.namaProduk} ({it.jumlahPorsi} porsi)
-                    </span>
-                    <span className="font-semibold">
-                      {formatRupiah(it.subtotal)}
-                    </span>
+                  <div key={it.idDetail ?? idx} className="space-y-1">
+                    <div className="flex justify-between gap-2">
+                      <span className="font-medium text-[#1D2820] tabular-nums">
+                        {it.namaProduk} ({it.jumlahPorsi} porsi ×{' '}
+                        {formatRupiah(it.hargaPerPorsi)})
+                      </span>
+                      <span className="font-semibold text-[#1D2820] tabular-price shrink-0">
+                        {formatRupiah(it.subtotal)}
+                      </span>
+                    </div>
+                    {it.addons && it.addons.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {it.addons.map((addon) => (
+                          <span
+                            key={addon.id_opsi}
+                            className="inline-flex items-center gap-1 rounded-md border border-[#DFDBD0] bg-[#FBF9F5] px-2 py-0.5 text-[11px] font-medium text-[#525E54] tabular-price"
+                          >
+                            <span>{addon.nama_opsi}</span>
+                            {addon.harga_tambahan > 0 && (
+                              <span className="font-semibold text-[#205236]">
+                                +{formatRupiah(addon.harga_tambahan)}
+                              </span>
+                            )}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 ))}
-                <div className="border-t border-[#EEF2EC] pt-2 flex justify-between font-bold">
+                <div className="border-t border-[#EFECE4] pt-2.5 flex justify-between font-bold text-[#1D2820] tabular-price">
                   <span>Total Tagihan</span>
                   <span>{formatRupiah(selectedOrder.totalHarga)}</span>
                 </div>
-                <div className="flex justify-between text-xs text-[#55645A]">
+                <div className="flex justify-between text-xs text-[#525E54] tabular-price">
+                  <span>Nominal DP Minimum Nota</span>
+                  <span className="font-semibold text-[#1D2820]">
+                    {formatRupiah(selectedOrder.dpMinimumNota)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-xs text-[#525E54] tabular-price">
                   <span>Sudah Diterima</span>
                   <span className="font-semibold text-[#137333]">
                     {formatRupiah(paid)}
                   </span>
                 </div>
-                <div className="flex justify-between text-xs font-bold text-[#245C3D]">
+                <div className="flex justify-between text-xs font-bold text-[#205236] tabular-price">
                   <span>Sisa Pembayaran Saat Ini</span>
                   <span>{formatRupiah(remaining)}</span>
                 </div>
