@@ -9,20 +9,34 @@ const decimal = (maxDecimals: number, maxValue?: number) => {
     ? schema
     : schema.refine((value) => Number(value) <= maxValue, 'Nilai melebihi kapasitas kolom database');
 };
-const MAX_DECIMAL_12_2 = 9999999999.99;
-const MAX_DECIMAL_12_3 = 999999999.999;
-const MAX_DECIMAL_10_3 = 9999999.999;
+
+export const MAX_DECIMAL_14_2 = 999999999999.99;
+export const MAX_DECIMAL_12_2 = 9999999999.99;
+export const MAX_DECIMAL_12_3 = 999999999.999;
+export const MAX_DECIMAL_10_3 = 9999999.999;
+
 const paginationFields = {
   page: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional().default(1),
   page_size: z.number().int().min(1).max(100).optional().default(20),
 };
+
 const dateString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
   const parsed = new Date(`${value}T00:00:00.000Z`);
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }, 'Tanggal tidak valid');
+
+const dateOrIsoString = z.string().trim().min(10).max(40).refine((value) => {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const parsed = new Date(`${value}T00:00:00.000Z`);
+    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+  }
+  return !Number.isNaN(Date.parse(value));
+}, 'Format tanggal atau waktu tidak valid');
+
 const timeString = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
 
 export const emptyBodySchema = z.object({}).strict();
+
 export const catalogSearchSchema = z.object({
   kata_kunci: z.string().max(100).optional().default(''),
   jenis_paket: z.string().max(50).optional(),
@@ -39,6 +53,7 @@ export const createOrderSchema = z.object({
   detail: z.array(z.object({
     id_produk: z.number().int().positive(),
     jumlah_porsi: z.number().int().positive().max(2147483647),
+    opsi_addon_ids: z.array(z.number().int().positive()).optional().default([]),
   }).strict()).min(1),
   tanggal_acara: dateString,
   waktu_acara: timeString,
@@ -49,7 +64,7 @@ export const createOrderSchema = z.object({
 export const paymentUploadSchema = z.object({
   jenis: z.enum(['DP', 'PELUNASAN']),
   metode: z.enum(['QRIS', 'TRANSFER']),
-  nominal: decimal(2, MAX_DECIMAL_12_2),
+  nominal: decimal(2, MAX_DECIMAL_14_2).refine((value) => Number(value) > 0, 'Nominal pembayaran harus lebih dari 0'),
 }).strict();
 
 export const orderLookupSchema = z.object({
@@ -77,17 +92,78 @@ export const productFormSchema = z.object({
     id_item: z.number().int().positive(),
     jumlah_per_porsi: decimal(3, MAX_DECIMAL_10_3).refine((value) => Number(value) > 0),
   }).strict()),
-}).strict().refine((value) => !value.aktif || value.komposisi.length > 0, {
-  path: ['komposisi'],
-  message: 'Produk aktif harus memiliki komposisi',
-});
+  grup_addon: z.array(z.object({
+    id_grup_addon: z.number().int().positive(),
+    urutan: z.number().int().min(0).max(255).optional().default(0),
+  }).strict()).optional(),
+}).strict()
+  .refine((value) => !value.aktif || value.komposisi.length > 0, {
+    path: ['komposisi'],
+    message: 'Produk aktif harus memiliki komposisi',
+  })
+  .refine((value) => new Set(value.komposisi.map((k) => k.id_item)).size === value.komposisi.length, {
+    path: ['komposisi'],
+    message: 'Item inventaris pada komposisi paket tidak boleh duplikat',
+  })
+  .refine((value) => !value.grup_addon || new Set(value.grup_addon.map((g) => g.id_grup_addon)).size === value.grup_addon.length, {
+    path: ['grup_addon'],
+    message: 'Grup add-on pada produk tidak boleh duplikat',
+  });
 
 export const activeProductSchema = z.object({ aktif: z.boolean() }).strict();
+
+export const addonGroupSearchSchema = z.object({
+  kata_kunci: z.string().max(100).optional().default(''),
+  aktif: z.boolean().optional(),
+}).strict();
+
+export const addonGroupFormSchema = z.object({
+  nama_grup: z.string().trim().min(1).max(100),
+  min_pilih: z.number().int().min(0).max(255).optional().default(0),
+  maks_pilih: z.number().int().min(0).max(255).nullable().optional().default(null),
+  aktif: z.boolean().optional().default(true),
+}).strict().refine((value) => value.maks_pilih === null || value.maks_pilih >= value.min_pilih, {
+  path: ['maks_pilih'],
+  message: 'maks_pilih harus lebih besar atau sama dengan min_pilih',
+});
+
+export const addonOptionSearchSchema = z.object({
+  id_grup_addon: z.number().int().positive().optional(),
+  kata_kunci: z.string().max(100).optional().default(''),
+  aktif: z.boolean().optional(),
+}).strict();
+
+export const addonOptionFormSchema = z.object({
+  id_grup_addon: z.number().int().positive(),
+  nama_opsi: z.string().trim().min(1).max(100),
+  harga_tambahan: decimal(2, MAX_DECIMAL_12_2).optional().default('0.00'),
+  is_default: z.boolean().optional().default(false),
+  urutan: z.number().int().min(0).max(255).optional().default(0),
+  aktif: z.boolean().optional().default(true),
+  komposisi: z.array(z.object({
+    id_item: z.number().int().positive(),
+    jumlah_per_porsi: decimal(3, MAX_DECIMAL_10_3).refine((value) => Number(value) > 0),
+  }).strict()).optional().default([]),
+}).strict().refine((value) => new Set(value.komposisi.map((k) => k.id_item)).size === value.komposisi.length, {
+  path: ['komposisi'],
+  message: 'Item inventaris pada komposisi add-on tidak boleh duplikat',
+});
+
+export const productAddonAttachSchema = z.object({
+  id_grup_addon: z.number().int().positive(),
+  urutan: z.number().int().min(0).max(255).optional().default(0),
+}).strict();
+
+export const productAddonDetachSchema = z.object({
+  id_grup_addon: z.number().int().positive(),
+}).strict();
+
 export const paymentSearchSchema = z.object({
   status: z.enum(['MENUNGGU_VERIFIKASI', 'DITERIMA', 'DITOLAK', 'VOID']).optional().default('MENUNGGU_VERIFIKASI'),
   id_pesanan: z.number().int().positive().optional(),
   ...paginationFields,
 }).strict();
+
 export const paymentVerifySchema = z.object({
   keputusan: z.enum(['DITERIMA', 'DITOLAK']),
   alasan_penolakan: z.string().trim().min(1).max(255).optional(),
@@ -95,15 +171,18 @@ export const paymentVerifySchema = z.object({
   path: ['alasan_penolakan'],
   message: 'Alasan penolakan wajib diisi',
 });
+
 export const cashPaymentSchema = z.object({
   jenis: z.enum(['DP', 'PELUNASAN']),
-  nominal: decimal(2, MAX_DECIMAL_12_2),
+  nominal: decimal(2, MAX_DECIMAL_14_2).refine((value) => Number(value) > 0, 'Nominal pembayaran harus lebih dari 0'),
 }).strict();
+
 export const orderSearchSchema = z.object({
   tanggal_acara: dateString.optional(),
   status_pesanan: z.enum(['MENUNGGU_DP', 'PESANAN_BARU', 'MULAI_DIMASAK', 'SEDANG_DIPACKING', 'SIAP_DIAMBIL', 'SELESAI', 'DIBATALKAN']).optional(),
   ...paginationFields,
 }).strict();
+
 export const orderStatusSchema = z.object({
   status_baru: z.enum(['MULAI_DIMASAK', 'SEDANG_DIPACKING', 'SIAP_DIAMBIL', 'SELESAI', 'DIBATALKAN']),
   alasan_pembatalan: z.string().trim().min(1).max(255).optional(),
@@ -111,11 +190,14 @@ export const orderStatusSchema = z.object({
   path: ['alasan_pembatalan'],
   message: 'Alasan pembatalan wajib diisi',
 });
+
 export const needsSchema = z.object({ tanggal: dateString.optional() }).strict();
+
 export const inventorySearchSchema = z.object({
   kata_kunci: z.string().max(100).optional().default(''),
   ...paginationFields,
 }).strict();
+
 export const inventoryCreateSchema = z.object({
   nama_item: z.string().trim().min(1).max(100),
   tipe: z.enum(['BAHAN_BAKU', 'KEMASAN']),
@@ -123,6 +205,15 @@ export const inventoryCreateSchema = z.object({
   stok_awal: decimal(3, MAX_DECIMAL_12_3),
   batas_minimum: decimal(3, MAX_DECIMAL_12_3).nullable().optional().default(null),
 }).strict();
+
+export const inventoryUpdateSchema = z.object({
+  nama_item: z.string().trim().min(1).max(100),
+  tipe: z.enum(['BAHAN_BAKU', 'KEMASAN']),
+  satuan: z.enum(['kg', 'g', 'liter', 'ml', 'pcs', 'pack']),
+  batas_minimum: decimal(3, MAX_DECIMAL_12_3).nullable().optional().default(null),
+  aktif: z.boolean().optional().default(true),
+}).strict();
+
 export const inventoryMutationSchema = z.object({
   jenis_koreksi: z.enum(['TAMBAH', 'KURANG', 'KOREKSI_ABSOLUT']),
   jumlah: decimal(3, MAX_DECIMAL_12_3),
@@ -131,9 +222,12 @@ export const inventoryMutationSchema = z.object({
   path: ['keterangan'],
   message: 'Keterangan wajib untuk koreksi absolut',
 });
+
 export const minimumStockSchema = z.object({ batas_minimum: decimal(3, MAX_DECIMAL_12_3).nullable() }).strict();
+
 export const operationalSettingsSchema = z.object({
   mode_pemesanan: z.enum(['OTOMATIS', 'DIBUKA_MANUAL', 'DITUTUP_MANUAL']),
+  persen_dp: z.number().int().min(1).max(100).optional(),
   jadwal: z.array(z.object({
     hari: z.enum(['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu']),
     aktif: z.boolean(),
@@ -146,6 +240,7 @@ export const operationalSettingsSchema = z.object({
     : row.jam_buka === null && row.jam_tutup === null), {
   message: 'Jadwal wajib memuat tujuh hari unik dan jam buka lebih awal dari jam tutup',
 });
+
 export const reportSchema = z.object({
   periode: z.enum(['HARIAN', 'BULANAN']),
   tanggal: dateString.optional(),
@@ -156,11 +251,21 @@ export const reportSchema = z.object({
   path: ['tanggal'],
   message: 'Pilih tanggal untuk HARIAN atau bulan untuk BULANAN',
 });
+
 export const customerSearchSchema = z.object({
-  kata_kunci: z.string().max(100).optional().default(''),
+  kata_kunci: z.string().max(150).optional().default(''),
   ...paginationFields,
 }).strict();
+
 export const resetCustomerPasswordSchema = z.object({
-  email_customer: z.string().trim().email().max(100),
+  email_customer: z.string().trim().email().max(150),
   konfirmasi: z.literal(true),
+}).strict();
+
+export const auditLogSearchSchema = z.object({
+  aksi: z.string().trim().min(1).max(50).nullable().optional().default(null),
+  entitas: z.string().trim().min(1).max(50).nullable().optional().default(null),
+  dari: dateOrIsoString.nullable().optional().default(null),
+  sampai: dateOrIsoString.nullable().optional().default(null),
+  max_baris: z.number().int().min(1).max(1000).optional().default(200),
 }).strict();

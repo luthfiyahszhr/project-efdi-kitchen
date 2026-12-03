@@ -49,15 +49,33 @@ export async function closePool(): Promise<void> {
   }
 }
 
+export interface TransactionContext {
+  actorId?: number | null;
+  ip?: string | null;
+}
+
 /**
  * Menjalankan fn di dalam satu transaksi: commit jika sukses, rollback jika error.
- * Gunakan `new sql.Request(trx)` di dalam fn agar query ikut transaksi.
+ * Selalu menimpa SESSION_CONTEXT (id_pengguna & alamat_ip) tepat setelah trx.begin()
+ * termasuk nilai NULL agar tidak membocorkan konteks pengguna sebelumnya di connection pool.
  */
-export async function withTransaction<T>(fn: (trx: sql.Transaction) => Promise<T>): Promise<T> {
+export async function withTransaction<T>(
+  fn: (trx: sql.Transaction) => Promise<T>,
+  context?: TransactionContext,
+): Promise<T> {
   const pool = await getPool();
   const trx = new sql.Transaction(pool);
   await trx.begin();
   try {
+    const actorId = context?.actorId ?? null;
+    const ip = context?.ip ? context.ip.slice(0, 45) : null;
+    await new sql.Request(trx)
+      .input('actorId', sql.Int, actorId)
+      .input('ip', sql.NVarChar(45), ip)
+      .query(`
+        EXEC sys.sp_set_session_context @key = N'id_pengguna', @value = @actorId;
+        EXEC sys.sp_set_session_context @key = N'alamat_ip',   @value = @ip;
+      `);
     const result = await fn(trx);
     await trx.commit();
     return result;
@@ -69,6 +87,27 @@ export async function withTransaction<T>(fn: (trx: sql.Transaction) => Promise<T
     }
     throw err;
   }
+}
+
+/**
+ * Menjalankan satu batch SQL (umumnya EXEC stored procedure) pada SATU koneksi,
+ * diawali penimpaan SESSION_CONTEXT agar trigger audit menerima aktor & IP yang benar.
+ * Dipakai untuk SP yang mengelola transaksinya sendiri (sp_mulai_produksi, dll.).
+ */
+export async function queryWithContext(
+  context: TransactionContext,
+  configure: (req: sql.Request) => sql.Request,
+  statement: string,
+): Promise<sql.IResult<any>> {
+  const pool = await getPool();
+  const req = configure(pool.request())
+    .input('__ctxActor', sql.Int, context.actorId ?? null)
+    .input('__ctxIp', sql.NVarChar(45), context.ip ? context.ip.slice(0, 45) : null);
+  return req.query(`
+    EXEC sys.sp_set_session_context @key = N'id_pengguna', @value = @__ctxActor;
+    EXEC sys.sp_set_session_context @key = N'alamat_ip',   @value = @__ctxIp;
+    ${statement}
+  `);
 }
 
 export { sql };

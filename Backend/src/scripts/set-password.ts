@@ -17,15 +17,16 @@ async function main() {
     process.exit(1);
   }
 
-  const hash = await bcrypt.hash(password, 10);
+  const hash = await bcrypt.hash(password, 12);
+  const normalizedEmail = email.trim().toLowerCase();
   const pool = await getPool();
   const r = await pool.request()
-    .input('email', sql.NVarChar(100), email)
+    .input('email', sql.NVarChar(150), normalizedEmail)
     .input('hash', sql.NVarChar(255), hash)
     .query(`
       UPDATE dbo.pengguna
       SET password_hash = @hash, jumlah_gagal = 0, terkunci_sampai = NULL
-      WHERE email = @email
+      WHERE LOWER(email) = @email
     `);
 
   if (r.rowsAffected[0] === 0) {

@@ -16,7 +16,7 @@ export const ERR: Record<string, string> = {
   'ERR-PAY-05': 'Nominal pembayaran tidak sesuai',
   'ERR-PAY-06': 'Pesanan sudah dibatalkan',
   'ERR-AUTH-01': 'Anda harus login untuk mengakses halaman ini',
-  'ERR-AUTH-02': 'Email/username atau password tidak valid',
+  'ERR-AUTH-02': 'Email atau password tidak valid',
   'ERR-AUTH-03': 'Anda tidak memiliki izin untuk mengakses ini',
   'ERR-AUTH-04': 'Sesi berakhir, silakan login kembali',
   'ERR-AUTH-05': 'Email sudah digunakan. Silakan login atau gunakan email lain.',

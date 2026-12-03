@@ -2,7 +2,7 @@ import { sql } from '../config/database';
 import { nowWIB } from '../utils/datetime';
 
 /**
- * Nomor nota format NOTA-YYYYMMDD-NNNN (CK_Nota_format).
+ * Nomor nota format NOTA-YYYYMMDD-NNNN (CK_nota_nomor).
  * Harus dipanggil di dalam transaksi: UPDLOCK + HOLDLOCK mengunci rentang nomor hari ini
  * sehingga dua request bersamaan tidak mendapat nomor yang sama.
  */
@@ -19,6 +19,7 @@ export async function terbitkanNomorNota(trx: sql.Transaction): Promise<string> 
   return `NOTA-${tanggal}-${String(seq).padStart(4, '0')}`;
 }
 
+/** Snapshot nota (immutable, trg_nota_immutable). Nilai dikirim dalam DECIMAL(14,2). */
 export async function simpanNota(params: {
   trx: sql.Transaction;
   idPesanan: number;
@@ -30,9 +31,9 @@ export async function simpanNota(params: {
   await new sql.Request(params.trx)
     .input('nomor', sql.NVarChar(20), params.nomorNota)
     .input('idPesanan', sql.Int, params.idPesanan)
-    .input('total', sql.Decimal(12, 2), params.total)
-    .input('dp', sql.Decimal(12, 2), params.nominalDp)
-    .input('sisa', sql.Decimal(12, 2), params.sisa)
+    .input('total', sql.Decimal(14, 2), params.total)
+    .input('dp', sql.Decimal(14, 2), params.nominalDp)
+    .input('sisa', sql.Decimal(14, 2), params.sisa)
     .query(`
       INSERT INTO dbo.nota_digital (nomor_nota, id_pesanan, total_tagihan, nominal_dp, sisa_pembayaran)
       VALUES (@nomor, @idPesanan, @total, @dp, @sisa)
