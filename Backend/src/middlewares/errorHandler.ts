@@ -2,10 +2,55 @@ import type { ErrorRequestHandler, RequestHandler } from 'express';
 import { AppError } from '../utils/errors';
 import { fail } from '../utils/response';
 
-// Error dari THROW di trigger (lihat db/02-schema.sql) -> HTTP status
-const SQL_THROW_STATUS: Record<number, number> = {
-  51001: 409, 51002: 409, 51003: 409,
+// Pemetaan custom THROW 51001..51046 dari Trigger & Stored Procedure (db/(02)-schema.sql)
+const SQL_CUSTOM_ERRORS: Record<number, { code: string; status: number }> = {
+  // Trigger integritas (6.1 - 6.7)
+  51001: { code: 'ERR-AUTH-03', status: 403 }, // trg_log_append_only
+  51002: { code: 'ERR-ORD-02', status: 409 },  // trg_nota_immutable
+  51003: { code: 'ERR-CAT-04', status: 409 },  // trg_produk_no_delete
+  51004: { code: 'ERR-STK-04', status: 409 },  // trg_item_no_delete
+  51005: { code: 'ERR-STK-04', status: 409 },  // trg_item_satuan_tetap
+
+  // sp_batalkan_pesanan (8.1)
+  51010: { code: 'ERR-AUTH-01', status: 403 },
+  51011: { code: 'ERR-ORD-01', status: 404 },
+  51012: { code: 'ERR-ORD-02', status: 409 },
+  51013: { code: 'ERR-AUTH-03', status: 403 },
+  51014: { code: 'ERR-ORD-06', status: 403 },
+  51015: { code: 'ERR-ORD-07', status: 403 },
+  51016: { code: 'ERR-ORD-05', status: 422 },
+  51017: { code: 'ERR-ORD-02', status: 409 },
+
+  // sp_lihat_audit_log (8.4)
+  51020: { code: 'ERR-AUTH-03', status: 403 },
+
+  // sp_mulai_produksi (8.2)
+  51030: { code: 'ERR-AUTH-03', status: 403 },
+  51031: { code: 'ERR-ORD-01', status: 404 },
+  51032: { code: 'ERR-ORD-02', status: 409 },
+  51033: { code: 'ERR-ORD-03', status: 409 },
+  51034: { code: 'ERR-STK-01', status: 409 },
+  51035: { code: 'ERR-ORD-02', status: 409 },
+
+  // sp_verifikasi_pembayaran (8.3)
+  51040: { code: 'ERR-AUTH-03', status: 403 },
+  51041: { code: 'ERR-VAL-06', status: 422 },
+  51042: { code: 'ERR-ORD-01', status: 404 },
+  51043: { code: 'ERR-PAY-03', status: 409 },
+  51044: { code: 'ERR-PAY-06', status: 409 },
+  51045: { code: 'ERR-PAY-02', status: 422 },
+  51046: { code: 'ERR-PAY-05', status: 422 },
 };
+
+function resolveSqlCustomError(sqlNumber: number): { code: string; status: number } | null {
+  if (SQL_CUSTOM_ERRORS[sqlNumber]) return SQL_CUSTOM_ERRORS[sqlNumber];
+  if (sqlNumber >= 51001 && sqlNumber <= 51009) return { code: 'ERR-VAL-06', status: 409 };
+  if (sqlNumber >= 51010 && sqlNumber <= 51019) return { code: 'ERR-ORD-02', status: 409 };
+  if (sqlNumber >= 51020 && sqlNumber <= 51029) return { code: 'ERR-AUTH-03', status: 403 };
+  if (sqlNumber >= 51030 && sqlNumber <= 51039) return { code: 'ERR-STK-01', status: 409 };
+  if (sqlNumber >= 51040 && sqlNumber <= 51046) return { code: 'ERR-PAY-01', status: 409 };
+  return null;
+}
 
 export const notFound: RequestHandler = (req, res) => {
   return fail(res, 'ERR-SYS-01', 404, `Route ${req.method} ${req.originalUrl} not found`);
@@ -26,11 +71,12 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, next) => {
     return fail(res, 'ERR-SYS-02', 500);
   }
 
-  const sqlNumber: number | undefined = err?.number ?? err?.originalError?.info?.number;
+  const sqlNumber: number | undefined =
+    err?.number ?? err?.originalError?.info?.number ?? err?.precedingErrors?.[0]?.number;
   if (sqlNumber !== undefined) {
-    if (SQL_THROW_STATUS[sqlNumber]) {
-      const code = /\((ERR-[A-Z]+-\d+)\)/.exec(err.message)?.[1] ?? `ERR-DB-${sqlNumber}`;
-      return fail(res, code, SQL_THROW_STATUS[sqlNumber], err.message);
+    const mapped = resolveSqlCustomError(sqlNumber);
+    if (mapped) {
+      return fail(res, mapped.code, mapped.status, err.message);
     }
     if (sqlNumber === 2627 || sqlNumber === 2601) {
       console.error('[SQL duplicate]', err.message);
@@ -43,6 +89,18 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, next) => {
       }
       if (message.includes('uq_item_nama')) {
         return fail(res, 'ERR-VAL-06', 422, 'Nama item sudah digunakan');
+      }
+      if (message.includes('uq_grup_addon_nama')) {
+        return fail(res, 'ERR-VAL-06', 409, 'Nama grup add-on sudah digunakan');
+      }
+      if (message.includes('uq_opsi_addon_grup_nama')) {
+        return fail(res, 'ERR-VAL-06', 409, 'Nama opsi add-on sudah digunakan pada grup ini');
+      }
+      if (message.includes('pk_produk_grup_addon')) {
+        return fail(res, 'ERR-VAL-06', 409, 'Grup add-on sudah terpasang pada produk ini');
+      }
+      if (message.includes('ux_pembayaran_pending')) {
+        return fail(res, 'ERR-PAY-01', 409);
       }
       return fail(res, 'ERR-DB-DUP', 409, 'Data duplikat');
     }

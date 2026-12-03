@@ -39,9 +39,15 @@ export function validateBody(
 }
 
 export const positiveId: RequestHandler = (req, res, next) => {
-  const id = Number(req.params.id_produk ?? req.params.id_pesanan ?? req.params.id_pembayaran ?? req.params.id_item ?? req.params.id_pengguna);
-  if (!Number.isInteger(id) || id < 1) {
+  const entries = Object.entries(req.params);
+  if (entries.length === 0) {
     return next(new AppError('ERR-VAL-06', 422, 'ID harus berupa integer positif'));
+  }
+  for (const [, raw] of entries) {
+    const id = Number(raw);
+    if (!Number.isInteger(id) || id < 1) {
+      return next(new AppError('ERR-VAL-06', 422, 'ID harus berupa integer positif'));
+    }
   }
   next();
 };

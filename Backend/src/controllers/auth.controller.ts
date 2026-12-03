@@ -88,9 +88,10 @@ export const register: RequestHandler = async (req, res, next) => {
     await verifyGoogleRecaptcha(captcha_token);
 
     const passwordHash = await bcrypt.hash(password, 12);
+    const normalizedEmail = String(email).trim().toLowerCase();
     const user = await withTransaction(async (trx) => {
       const exists = await new sql.Request(trx)
-        .input('email', sql.NVarChar(100), email.toLowerCase())
+        .input('email', sql.NVarChar(150), normalizedEmail)
         .query('SELECT TOP 1 id_pengguna FROM dbo.pengguna WHERE LOWER(email) = @email');
       if (exists.recordset[0]) {
         throw new AppError('ERR-AUTH-05', 409, 'Email sudah digunakan. Silakan login atau gunakan email lain.');
@@ -98,25 +99,16 @@ export const register: RequestHandler = async (req, res, next) => {
 
       const inserted = await new sql.Request(trx)
         .input('nama', sql.NVarChar(100), nama_lengkap.trim())
-        .input('email', sql.NVarChar(100), email.toLowerCase())
+        .input('email', sql.NVarChar(150), normalizedEmail)
         .input('passwordHash', sql.NVarChar(255), passwordHash)
         .query(`
-          INSERT INTO dbo.pengguna (nama_lengkap, username, email, password_hash, role)
+          INSERT INTO dbo.pengguna (nama_lengkap, email, password_hash, role)
           OUTPUT INSERTED.id_pengguna, INSERTED.role
-          VALUES (@nama, NULL, @email, @passwordHash, 'Customer')
+          VALUES (@nama, @email, @passwordHash, 'Customer')
         `);
       const created = inserted.recordset[0];
-      await logSvc.log({
-        transaction: trx,
-        actorId: created.id_pengguna,
-        aksi: 'REGISTER_SUCCESS',
-        entitas: 'Pengguna',
-        entitasId: created.id_pengguna,
-        dataBaru: { asal },
-        ip: req.ip,
-      });
       return created as { id_pengguna: number; role: 'Customer' };
-    });
+    }, { actorId: null, ip: req.ip });
 
     await establishSession(req, res, user.id_pengguna);
     res.setHeader('Cache-Control', 'no-store');
@@ -132,14 +124,15 @@ export const register: RequestHandler = async (req, res, next) => {
 
 export const login: RequestHandler = async (req, res, next) => {
   try {
-    const identity = String(req.body.kredensial).trim().toLowerCase();
+    const rawIdentity = req.body.kredensial ?? req.body.email;
+    const identity = String(rawIdentity).trim().toLowerCase();
     const authResult = await withTransaction(async (trx) => {
       const result = await new sql.Request(trx)
-        .input('identity', sql.NVarChar(100), identity)
+        .input('identity', sql.NVarChar(150), identity)
         .query(`
           SELECT TOP 1 id_pengguna, nama_lengkap, email, role, password_hash, jumlah_gagal, terkunci_sampai
           FROM dbo.pengguna WITH (UPDLOCK, ROWLOCK)
-          WHERE aktif = 1 AND (LOWER(email) = @identity OR LOWER(username) = @identity)
+          WHERE aktif = 1 AND LOWER(email) = @identity
         `);
       const matchedUser = result.recordset[0] as UserRow | undefined;
 
@@ -197,12 +190,12 @@ export const login: RequestHandler = async (req, res, next) => {
         ip: req.ip,
       });
       return { user: matchedUser, locked: false };
-    });
+    }, { actorId: null, ip: req.ip });
 
     if (authResult.locked) throw new AppError('ERR-LOCK-01', 403);
     const user = authResult.user;
     if (!user) {
-      throw new AppError('ERR-AUTH-02', 401, 'Email/username atau password tidak valid');
+      throw new AppError('ERR-AUTH-02', 401, 'Email atau password tidak valid');
     }
 
     const csrfToken = await establishSession(req, res, user.id_pengguna);
@@ -239,7 +232,7 @@ export const me: RequestHandler = async (req, res, next) => {
     const result = await pool.request()
       .input('id', sql.Int, req.user!.id)
       .query(`
-        SELECT id_pengguna, nama_lengkap, username, email, role, aktif
+        SELECT id_pengguna, nama_lengkap, email, role, aktif
         FROM dbo.pengguna
         WHERE id_pengguna = @id AND aktif = 1
       `);
@@ -248,7 +241,6 @@ export const me: RequestHandler = async (req, res, next) => {
     return ok(res, {
       id_pengguna: user.id_pengguna,
       nama_lengkap: user.nama_lengkap,
-      username: user.username,
       email: user.email,
       role: user.role,
       aktif: user.aktif,
