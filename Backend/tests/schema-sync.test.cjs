@@ -1,11 +1,15 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const db = require('../dist/config/database');
 const validators = require('../dist/validators/tsd.validator');
 const auth = require('../dist/validators/auth.validator');
 const orders = require('../dist/services/pesanan.service');
 const inventory = require('../dist/services/inventaris.service');
 const operational = require('../dist/services/operasional.service');
+const addons = require('../dist/services/addon.service');
+const sessions = require('../dist/services/session.service');
 const admin = require('../dist/controllers/tsd-admin.controller');
 const { errorHandler } = require('../dist/middlewares/errorHandler');
 const { nowWIB } = require('../dist/utils/datetime');
@@ -76,6 +80,8 @@ test('payment capacity is DECIMAL(14,2), order option IDs default to [], invalid
   assert.deepEqual(validators.createOrderSchema.parse(body).detail[0].opsi_addon_ids, []);
   body.detail[0].opsi_addon_ids = [-1];
   assert.equal(validators.createOrderSchema.safeParse(body).success, false);
+  assert.equal(validators.inventorySearchSchema.parse({}).aktif, true);
+  assert.equal(validators.inventorySearchSchema.parse({ aktif: false }).aktif, false);
 });
 
 test('each transaction overwrites pooled context, including guest NULL, and rolls back failures', async (t) => {
@@ -191,9 +197,33 @@ test('OpenAPI exposes every new endpoint with validator-backed request schemas',
   const spec = require('../dist/config/swagger').swaggerSpec;
   assert.ok(spec.paths['/api/admin/audit-log'].post);
   assert.ok(spec.paths['/api/admin/opsi-addon/{id_opsi}'].put);
-  assert.ok(spec.paths['/api/admin/produk/{id_produk}/grup-addon'].delete);
+  assert.ok(spec.paths['/api/admin/produk/{id_produk}/grup-addon'].patch);
+  assert.ok(spec.paths['/api/admin/item/{id_item}/aktif'].patch);
+  assert.equal(spec.paths['/api/admin/produk/{id_produk}/grup-addon'].delete, undefined);
+  assert.equal(spec.paths['/api/admin/item/{id_item}'].delete, undefined);
+  assert.equal(spec.paths['/api/katalog/{id_produk}'].get, undefined);
+  assert.ok(Object.values(spec.paths).every((path) => path.delete === undefined));
   assert.equal(spec.components.schemas.loginSchema.properties.email.maxLength, 150);
   assert.ok(spec.components.schemas.createOrderSchema.properties.detail.items.properties.opsi_addon_ids);
+});
+
+test('latest SQL schema soft-deactivates product add-on mappings and filters them from the menu view', () => {
+  const schema = fs.readFileSync(path.join(__dirname, '..', '..', 'db', '(02)-schema.sql'), 'utf8');
+  assert.match(schema, /aktif\s+BIT\s+NOT NULL CONSTRAINT DF_produk_grup_addon_aktif DEFAULT 1/);
+  assert.match(schema, /COL_LENGTH\(N'dbo\.produk_grup_addon', N'aktif'\) IS NULL/);
+  assert.match(schema, /aktif\s+BIT\s+NOT NULL CONSTRAINT DF_komposisi_paket_aktif DEFAULT 1/);
+  assert.match(schema, /aktif\s+BIT\s+NOT NULL CONSTRAINT DF_komposisi_addon_aktif DEFAULT 1/);
+  const menuView = schema.split('CREATE OR ALTER VIEW dbo.v_menu_addon AS')[1].split('\nGO')[0];
+  assert.match(menuView, /pg\.aktif = 1/);
+  assert.match(schema, /kp\.aktif = 1/);
+  assert.match(schema, /ka\.aktif = 1/);
+});
+
+test('seed script commits once and skips repeat execution', () => {
+  const seed = fs.readFileSync(path.join(__dirname, '..', '..', 'db', '(03)-seed.sql'), 'utf16le');
+  assert.match(seed, /SEED_AWAL_SELESAI/);
+  assert.match(seed, /BEGIN TRY[\s\S]*BEGIN TRANSACTION;[\s\S]*COMMIT TRANSACTION;[\s\S]*ROLLBACK TRANSACTION;/);
+  assert.doesNotMatch(seed, /^\s*GO\s*$/m);
 });
 
 
@@ -227,11 +257,80 @@ test('cash DP uses invoice snapshot even after operational DP percentage changes
   assert.equal(insert.request.parameters.nominal.precision, 14);
 });
 
-test('inventory used by add-on recipes cannot change unit or be deleted', async (t) => {
-  const { calls } = fakeDatabase(t, () => [{ id_item: 2, satuan: 'pcs', digunakan: 1 }]);
+test('inventory used by add-on recipes cannot change unit and soft-deactivation preserves the row', async (t) => {
+  const { calls } = fakeDatabase(t, (query) => {
+    if (query.includes('SELECT satuan')) return [{ id_item: 2, satuan: 'pcs', digunakan: 1 }];
+    if (query.includes('SELECT id_item, aktif')) return [{ id_item: 2, aktif: true }];
+    return [];
+  });
   await assert.rejects(endpoint(admin.updateInventoryItem, { satuan: 'kg' }, { params: { id_item: '2' } }), (e) => e.code === 'ERR-STK-04');
-  await assert.rejects(endpoint(admin.deleteInventoryItem, {}, { params: { id_item: '2' } }), (e) => e.code === 'ERR-STK-04');
-  assert.ok(!calls.some((c) => /UPDATE dbo.item_inventaris|DELETE FROM dbo.item_inventaris/.test(c.query)));
+  const result = await endpoint(admin.setInventoryItemActive, { aktif: false }, { params: { id_item: '2' } });
+  assert.deepEqual(result, { id_item: 2, aktif: false });
+  assert.ok(calls.some((c) => /UPDATE dbo\.item_inventaris\s+SET aktif = @aktif/.test(c.query)));
+  assert.ok(!calls.some((c) => /DELETE FROM dbo\.item_inventaris/.test(c.query)));
+});
+
+test('inactive inventory is filtered by default and can be retrieved for restoration', async (t) => {
+  const { calls } = fakeDatabase(t, (query) => query.includes('COUNT(*)')
+    ? [{ total: 1 }]
+    : [{ id_item: 2, nama_item: 'Bahan lama', tipe: 'BAHAN_BAKU', satuan: 'kg', stok_saat_ini: 0, batas_minimum: null, aktif: false, info: 'ERR-STK-05' }]);
+  const result = await endpoint(admin.searchInventory, {
+    kata_kunci: '',
+    aktif: false,
+    page: 1,
+    page_size: 20,
+  });
+  assert.equal(result.items[0].aktif, false);
+  assert.ok(calls.every((call) => call.params.active === false));
+  assert.ok(calls.every((call) => /aktif = @active/.test(call.query)));
+});
+
+test('soft-detaching and reattaching a product add-on mapping updates its active flag', async (t) => {
+  const { calls } = fakeDatabase(t, (query) => {
+    if (query.includes('SELECT id_produk FROM dbo.produk')) return [{ id_produk: 1 }];
+    if (query.includes('SELECT aktif FROM dbo.produk_grup_addon')) return [{ aktif: true }];
+    if (query.includes('SELECT id_grup_addon FROM dbo.grup_addon')) return [{ id_grup_addon: 2 }];
+    if (query.includes('SELECT urutan, aktif FROM dbo.produk_grup_addon')) return [{ urutan: 1, aktif: false }];
+    return [];
+  });
+  const context = { actorId: 7, ip: '127.0.0.1' };
+  const detached = await addons.detachProductAddonGroup(1, 2, context);
+  const attached = await addons.attachProductAddonGroup(1, 2, 1, context);
+
+  assert.deepEqual(detached, { id_produk: 1, id_grup_addon: 2, aktif: false });
+  assert.deepEqual(attached, { id_produk: 1, id_grup_addon: 2, urutan: 1 });
+  assert.equal(calls.filter((c) => /UPDATE dbo\.produk_grup_addon SET aktif = 0/.test(c.query)).length, 1);
+  assert.equal(calls.filter((c) => /SET urutan = @urutan, aktif = 1/.test(c.query)).length, 1);
+  assert.ok(!calls.some((c) => /DELETE FROM dbo\.produk_grup_addon/.test(c.query)));
+});
+
+test('updating add-on recipes soft-deactivates removed composition rows', async (t) => {
+  const { calls } = fakeDatabase(t, (query) => {
+    if (query.includes('SELECT id_opsi FROM dbo.opsi_addon')) return [{ id_opsi: 4 }];
+    if (query.includes('SELECT id_grup_addon FROM dbo.grup_addon')) return [{ id_grup_addon: 2 }];
+    if (query.includes('SELECT id_item, jumlah_per_porsi, aktif FROM dbo.komposisi_addon')) {
+      return [{ id_item: 3, jumlah_per_porsi: '0.050', aktif: true }];
+    }
+    return [];
+  });
+  await addons.updateAddonOption(4, {
+    id_grup_addon: 2,
+    nama_opsi: 'Opsi baru',
+    harga_tambahan: '0.00',
+    is_default: false,
+    urutan: 0,
+    aktif: true,
+    komposisi: [],
+  }, { actorId: 7, ip: '127.0.0.1' });
+  assert.ok(calls.some((c) => /UPDATE dbo\.komposisi_addon SET aktif = 0/.test(c.query)));
+  assert.ok(!calls.some((c) => /DELETE FROM dbo\.komposisi_addon/.test(c.query)));
+});
+
+test('logout expires the API session without deleting its database row', async (t) => {
+  const { calls } = fakeDatabase(t, () => []);
+  await sessions.destroySession('a'.repeat(64));
+  assert.match(calls[0].query, /UPDATE dbo\.ApiSession\s+SET expires_at = SYSUTCDATETIME\(\)/);
+  assert.doesNotMatch(calls[0].query, /DELETE FROM dbo\.ApiSession/);
 });
 
 test('Owner audit route rejects Admin before executing the audit controller', () => {

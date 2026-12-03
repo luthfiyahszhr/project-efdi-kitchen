@@ -107,7 +107,7 @@ async function loadProductConfigs(trx: sql.Transaction, productIds: number[]): P
     FROM dbo.produk_grup_addon pg
     JOIN dbo.grup_addon g ON g.id_grup_addon = pg.id_grup_addon AND g.aktif = 1
     LEFT JOIN dbo.opsi_addon o ON o.id_grup_addon = g.id_grup_addon AND o.aktif = 1
-    WHERE pg.id_produk IN (${addonPlaceholders.join(', ')})
+    WHERE pg.aktif = 1 AND pg.id_produk IN (${addonPlaceholders.join(', ')})
     ORDER BY pg.id_produk, pg.urutan, g.id_grup_addon, o.urutan, o.id_opsi
   `);
 

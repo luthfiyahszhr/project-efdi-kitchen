@@ -85,7 +85,11 @@ export async function destroySession(id: string | undefined): Promise<void> {
   const pool = await getPool();
   await pool.request()
     .input('sessionHash', sql.VarBinary(32), hash(id))
-    .query('DELETE FROM dbo.ApiSession WHERE session_id_hash = @sessionHash');
+    .query(`
+      UPDATE dbo.ApiSession
+      SET expires_at = SYSUTCDATETIME()
+      WHERE session_id_hash = @sessionHash AND expires_at > SYSUTCDATETIME()
+    `);
 }
 
 export function setSessionCookie(res: Response, id: string): void {

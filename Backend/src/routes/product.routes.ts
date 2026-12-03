@@ -8,6 +8,5 @@ const router = Router();
 router.post('/cari', validateBody(catalogSearchSchema), ctrl.catalogSearch);
 router.post('/:id_produk/detail', positiveId, validateBody(emptyBodySchema), ctrl.catalogDetail);
 router.post('/:id_produk', positiveId, validateBody(emptyBodySchema), ctrl.catalogDetail);
-router.get('/:id_produk', positiveId, ctrl.catalogDetail);
 
 export default router;
