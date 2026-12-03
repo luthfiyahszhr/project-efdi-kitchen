@@ -15,6 +15,8 @@ export const MAX_DECIMAL_12_2 = 9999999999.99;
 export const MAX_DECIMAL_12_3 = 999999999.999;
 export const MAX_DECIMAL_10_3 = 9999999.999;
 
+const sqlId = z.number().int().positive().max(2147483647);
+
 const paginationFields = {
   page: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional().default(1),
   page_size: z.number().int().min(1).max(100).optional().default(20),
@@ -30,7 +32,7 @@ const dateOrIsoString = z.string().trim().min(10).max(40).refine((value) => {
     const parsed = new Date(`${value}T00:00:00.000Z`);
     return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
   }
-  return !Number.isNaN(Date.parse(value));
+  return z.iso.datetime({ offset: true }).safeParse(value).success;
 }, 'Format tanggal atau waktu tidak valid');
 
 const timeString = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
@@ -51,9 +53,9 @@ export const createOrderSchema = z.object({
   nama_pelanggan: z.string().trim().min(2).max(100),
   no_kontak: z.string().regex(/^(?:08\d{8,13}|\+62[1-9]\d{7,12})$/),
   detail: z.array(z.object({
-    id_produk: z.number().int().positive(),
-    jumlah_porsi: z.number().int().positive().max(2147483647),
-    opsi_addon_ids: z.array(z.number().int().positive()).optional().default([]),
+    id_produk: sqlId,
+    jumlah_porsi: sqlId,
+    opsi_addon_ids: z.array(sqlId).optional().default([]),
   }).strict()).min(1),
   tanggal_acara: dateString,
   waktu_acara: timeString,
@@ -70,7 +72,7 @@ export const paymentUploadSchema = z.object({
 export const orderLookupSchema = z.object({
   kode_pesanan: z.string().regex(/^EFD-[A-Z0-9]{6}$/).optional(),
   no_kontak: z.string().regex(/^(?:08\d{8,13}|\+62[1-9]\d{7,12})$/).optional(),
-  id_pesanan: z.number().int().positive().optional(),
+  id_pesanan: sqlId.optional(),
 }).strict().refine((value) => {
   const customerMode = value.kode_pesanan !== undefined && value.no_kontak !== undefined && value.id_pesanan === undefined;
   const staffMode = value.id_pesanan !== undefined && value.kode_pesanan === undefined && value.no_kontak === undefined;
@@ -89,11 +91,11 @@ export const productFormSchema = z.object({
   harga_per_porsi: decimal(2, MAX_DECIMAL_12_2).refine((value) => Number(value) > 0),
   aktif: z.boolean(),
   komposisi: z.array(z.object({
-    id_item: z.number().int().positive(),
+    id_item: sqlId,
     jumlah_per_porsi: decimal(3, MAX_DECIMAL_10_3).refine((value) => Number(value) > 0),
   }).strict()),
   grup_addon: z.array(z.object({
-    id_grup_addon: z.number().int().positive(),
+    id_grup_addon: sqlId,
     urutan: z.number().int().min(0).max(255).optional().default(0),
   }).strict()).optional(),
 }).strict()
@@ -128,20 +130,20 @@ export const addonGroupFormSchema = z.object({
 });
 
 export const addonOptionSearchSchema = z.object({
-  id_grup_addon: z.number().int().positive().optional(),
+  id_grup_addon: sqlId.optional(),
   kata_kunci: z.string().max(100).optional().default(''),
   aktif: z.boolean().optional(),
 }).strict();
 
 export const addonOptionFormSchema = z.object({
-  id_grup_addon: z.number().int().positive(),
+  id_grup_addon: sqlId,
   nama_opsi: z.string().trim().min(1).max(100),
   harga_tambahan: decimal(2, MAX_DECIMAL_12_2).optional().default('0.00'),
   is_default: z.boolean().optional().default(false),
   urutan: z.number().int().min(0).max(255).optional().default(0),
   aktif: z.boolean().optional().default(true),
   komposisi: z.array(z.object({
-    id_item: z.number().int().positive(),
+    id_item: sqlId,
     jumlah_per_porsi: decimal(3, MAX_DECIMAL_10_3).refine((value) => Number(value) > 0),
   }).strict()).optional().default([]),
 }).strict().refine((value) => new Set(value.komposisi.map((k) => k.id_item)).size === value.komposisi.length, {
@@ -150,17 +152,17 @@ export const addonOptionFormSchema = z.object({
 });
 
 export const productAddonAttachSchema = z.object({
-  id_grup_addon: z.number().int().positive(),
+  id_grup_addon: sqlId,
   urutan: z.number().int().min(0).max(255).optional().default(0),
 }).strict();
 
 export const productAddonDetachSchema = z.object({
-  id_grup_addon: z.number().int().positive(),
+  id_grup_addon: sqlId,
 }).strict();
 
 export const paymentSearchSchema = z.object({
   status: z.enum(['MENUNGGU_VERIFIKASI', 'DITERIMA', 'DITOLAK', 'VOID']).optional().default('MENUNGGU_VERIFIKASI'),
-  id_pesanan: z.number().int().positive().optional(),
+  id_pesanan: sqlId.optional(),
   ...paginationFields,
 }).strict();
 
@@ -268,4 +270,8 @@ export const auditLogSearchSchema = z.object({
   dari: dateOrIsoString.nullable().optional().default(null),
   sampai: dateOrIsoString.nullable().optional().default(null),
   max_baris: z.number().int().min(1).max(1000).optional().default(200),
-}).strict();
+}).strict().refine((value) => {
+  if (!value.dari || !value.sampai) return true;
+  const time = (v: string) => Date.parse(v.length === 10 ? `${v}T00:00:00+07:00` : v);
+  return time(value.dari) < time(value.sampai);
+}, { path: ['sampai'], message: 'sampai harus setelah dari (batas akhir eksklusif)' });

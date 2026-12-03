@@ -45,7 +45,7 @@ export const positiveId: RequestHandler = (req, res, next) => {
   }
   for (const [, raw] of entries) {
     const id = Number(raw);
-    if (!Number.isInteger(id) || id < 1) {
+    if (!Number.isInteger(id) || id < 1 || id > 2147483647) {
       return next(new AppError('ERR-VAL-06', 422, 'ID harus berupa integer positif'));
     }
   }

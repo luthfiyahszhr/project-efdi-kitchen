@@ -102,9 +102,11 @@ export const register: RequestHandler = async (req, res, next) => {
         .input('email', sql.NVarChar(150), normalizedEmail)
         .input('passwordHash', sql.NVarChar(255), passwordHash)
         .query(`
+          DECLARE @created TABLE (id_pengguna INT, role NVARCHAR(20));
           INSERT INTO dbo.pengguna (nama_lengkap, email, password_hash, role)
-          OUTPUT INSERTED.id_pengguna, INSERTED.role
-          VALUES (@nama, @email, @passwordHash, 'Customer')
+          OUTPUT INSERTED.id_pengguna, INSERTED.role INTO @created
+          VALUES (@nama, @email, @passwordHash, 'Customer');
+          SELECT * FROM @created;
         `);
       const created = inserted.recordset[0];
       return created as { id_pengguna: number; role: 'Customer' };
@@ -149,6 +151,7 @@ export const login: RequestHandler = async (req, res, next) => {
           const failure = await new sql.Request(trx)
             .input('id', sql.Int, matchedUser.id_pengguna)
             .query(`
+            DECLARE @failures TABLE (jumlah_gagal INT);
             UPDATE dbo.pengguna
             SET jumlah_gagal = CASE WHEN terkunci_sampai IS NOT NULL AND terkunci_sampai <= SYSUTCDATETIME()
                                     THEN 1 ELSE jumlah_gagal + 1 END,
@@ -158,8 +161,9 @@ export const login: RequestHandler = async (req, res, next) => {
                   THEN DATEADD(MINUTE, 15, SYSUTCDATETIME())
                   ELSE NULL
                 END
-            WHERE id_pengguna = @id
-            OUTPUT INSERTED.jumlah_gagal
+            OUTPUT INSERTED.jumlah_gagal INTO @failures
+            WHERE id_pengguna = @id;
+            SELECT jumlah_gagal FROM @failures;
           `);
           locked = Number(failure.recordset[0]?.jumlah_gagal) >= 5;
         }

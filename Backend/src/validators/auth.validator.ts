@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { validateBody } from '../middlewares/validate';
 
-const registerSchema = z.object({
+export const registerSchema = z.object({
   nama_lengkap: z.string().trim().min(2).max(100),
   email: z.string().trim().email().max(150),
   password: z.string().min(8),
@@ -10,7 +10,7 @@ const registerSchema = z.object({
   asal: z.enum(['PESAN', 'KATALOG']).optional().default('KATALOG'),
 }).strict();
 
-const loginSchema = z.object({
+export const loginSchema = z.object({
   kredensial: z.string().trim().email('Masukkan alamat email yang valid').max(150).optional(),
   email: z.string().trim().email('Masukkan alamat email yang valid').max(150).optional(),
   password: z.string().min(8),
