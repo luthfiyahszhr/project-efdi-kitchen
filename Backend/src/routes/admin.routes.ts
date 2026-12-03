@@ -75,10 +75,10 @@ router.post('/opsi-addon/cari', validateBody(addonOptionSearchSchema), ctrl.sear
 router.post('/opsi-addon', validateBody(addonOptionFormSchema), ctrl.createAddonOption);
 router.put('/opsi-addon/:id_opsi', positiveId, validateBody(addonOptionFormSchema), ctrl.updateAddonOption);
 router.post('/produk/:id_produk/grup-addon', positiveId, validateBody(productAddonAttachSchema), ctrl.attachAddonGroup);
-router.delete('/produk/:id_produk/grup-addon', positiveId, validateBody(productAddonDetachSchema), ctrl.detachAddonGroup);
+router.patch('/produk/:id_produk/grup-addon', positiveId, validateBody(productAddonDetachSchema), ctrl.detachAddonGroup);
 router.post('/pesanan/:id_pesanan/detail', positiveId, validateBody(emptyBodySchema), ctrl.orderDetail);
 router.put('/item/:id_item', positiveId, validateBody(inventoryUpdateSchema), ctrl.updateInventoryItem);
-router.delete('/item/:id_item', positiveId, validateBody(emptyBodySchema), ctrl.deleteInventoryItem);
+router.patch('/item/:id_item/aktif', positiveId, validateBody(activeProductSchema), ctrl.setInventoryItemActive);
 router.post('/audit-log', authorize('Owner'), validateBody(auditLogSearchSchema), ctrl.auditLog);
 
 export default router;

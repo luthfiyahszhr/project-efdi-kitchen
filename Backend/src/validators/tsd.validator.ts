@@ -197,6 +197,7 @@ export const needsSchema = z.object({ tanggal: dateString.optional() }).strict()
 
 export const inventorySearchSchema = z.object({
   kata_kunci: z.string().max(100).optional().default(''),
+  aktif: z.boolean().optional().default(true),
   ...paginationFields,
 }).strict();
 

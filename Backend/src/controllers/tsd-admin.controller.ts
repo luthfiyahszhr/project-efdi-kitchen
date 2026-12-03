@@ -73,6 +73,7 @@ async function persistProduct(req: Request, create: boolean) {
   const file = req.file;
   let uploadedKey: string | null = null;
   let oldImage: string | null = null;
+  const compositionState = new Map<number, { jumlah_per_porsi: number; aktif: boolean }>();
   if (file) {
     uploadedKey = generateStorageKey('produk', file.originalname);
     await uploadPhoto(uploadedKey, file.buffer, file.mimetype);
@@ -104,6 +105,15 @@ async function persistProduct(req: Request, create: boolean) {
           .query(`SELECT foto_path FROM dbo.produk WITH (UPDLOCK, ROWLOCK) WHERE id_produk = @id`);
         if (!previous.recordset[0]) throw new AppError('ERR-CAT-03', 404, 'Paket tidak ditemukan');
         oldImage = previous.recordset[0].foto_path;
+        const existingComposition = await new sql.Request(trx)
+          .input('id', sql.Int, id)
+          .query(`SELECT id_item, jumlah_per_porsi, aktif FROM dbo.komposisi_paket WHERE id_produk = @id`);
+        for (const row of existingComposition.recordset) {
+          compositionState.set(row.id_item, {
+            jumlah_per_porsi: Number(row.jumlah_per_porsi),
+            aktif: Boolean(row.aktif),
+          });
+        }
         await new sql.Request(trx)
           .input('id', sql.Int, id)
           .input('nama', sql.NVarChar(100), nama_paket)
@@ -120,9 +130,16 @@ async function persistProduct(req: Request, create: boolean) {
                 aktif = @aktif, diubah_pada = ${SQL_NOW_UTC}
             WHERE id_produk = @id
           `);
-        await new sql.Request(trx)
-          .input('id', sql.Int, id)
-          .query(`DELETE FROM dbo.komposisi_paket WHERE id_produk = @id`);
+      }
+
+      const desiredItemIds = new Set((komposisi as Array<{ id_item: number }>).map((item) => item.id_item));
+      for (const [itemId, existing] of compositionState) {
+        if (existing.aktif && !desiredItemIds.has(itemId)) {
+          await new sql.Request(trx)
+            .input('produk', sql.Int, id)
+            .input('item', sql.Int, itemId)
+            .query(`UPDATE dbo.komposisi_paket SET aktif = 0 WHERE id_produk = @produk AND id_item = @item`);
+        }
       }
 
       for (const composition of komposisi as Array<{ id_item: number; jumlah_per_porsi: string }>) {
@@ -130,14 +147,23 @@ async function persistProduct(req: Request, create: boolean) {
           .input('id', sql.Int, composition.id_item)
           .query(`SELECT id_item FROM dbo.item_inventaris WHERE id_item = @id AND aktif = 1`);
         if (!item.recordset[0]) throw new AppError('ERR-CAT-02', 422, 'Komposisi memakai item inventaris yang tidak tersedia');
-        await new sql.Request(trx)
+        const existing = compositionState.get(composition.id_item);
+        const request = new sql.Request(trx)
           .input('produk', sql.Int, id)
           .input('item', sql.Int, composition.id_item)
-          .input('jumlah', sql.Decimal(10, 3), Number(composition.jumlah_per_porsi))
-          .query(`
-            INSERT INTO dbo.komposisi_paket (id_produk, id_item, jumlah_per_porsi)
-            VALUES (@produk, @item, @jumlah)
+          .input('jumlah', sql.Decimal(10, 3), Number(composition.jumlah_per_porsi));
+        if (existing) {
+          await request.query(`
+            UPDATE dbo.komposisi_paket
+            SET jumlah_per_porsi = @jumlah, aktif = 1
+            WHERE id_produk = @produk AND id_item = @item
           `);
+        } else {
+          await request.query(`
+            INSERT INTO dbo.komposisi_paket (id_produk, id_item, jumlah_per_porsi, aktif)
+            VALUES (@produk, @item, @jumlah, 1)
+          `);
+        }
       }
 
       if (grup_addon !== undefined) {
@@ -170,7 +196,7 @@ export const setProductActive = endpoint(async (req) => {
     if (aktif) {
       const composition = await new sql.Request(trx)
         .input('id', sql.Int, id)
-        .query(`SELECT TOP 1 id_item FROM dbo.komposisi_paket WHERE id_produk = @id`);
+        .query(`SELECT TOP 1 id_item FROM dbo.komposisi_paket WHERE id_produk = @id AND aktif = 1`);
       if (!composition.recordset[0]) {
         throw new AppError('ERR-CAT-02', 422, `Paket ${product.recordset[0].nama_paket} belum memiliki komposisi bahan`);
       }
@@ -473,12 +499,12 @@ export const calculateNeeds = endpoint(async (req) => {
         WITH kebutuhan AS (
           SELECT dp.id_pesanan, kp.id_item, kp.jumlah_per_porsi * dp.jumlah_porsi AS jumlah
           FROM dbo.detail_pesanan dp
-          JOIN dbo.komposisi_paket kp ON kp.id_produk = dp.id_produk
+          JOIN dbo.komposisi_paket kp ON kp.id_produk = dp.id_produk AND kp.aktif = 1
           UNION ALL
           SELECT dp.id_pesanan, ka.id_item, ka.jumlah_per_porsi * dp.jumlah_porsi
           FROM dbo.detail_pesanan dp
           JOIN dbo.detail_pesanan_addon dpa ON dpa.id_detail = dp.id_detail
-          JOIN dbo.komposisi_addon ka ON ka.id_opsi = dpa.id_opsi
+          JOIN dbo.komposisi_addon ka ON ka.id_opsi = dpa.id_opsi AND ka.aktif = 1
         )
         SELECT ii.id_item, ii.nama_item, ii.satuan, SUM(k.jumlah) AS kebutuhan, ii.stok_saat_ini AS stok
         FROM kebutuhan k
@@ -510,10 +536,11 @@ export const searchInventory = endpoint(async (req) => {
   const keyword = `%${req.body.kata_kunci}%`;
   const count = await pool.request()
     .input('keyword', sql.NVarChar(100), keyword)
+    .input('active', sql.Bit, req.body.aktif)
     .query(`
       SELECT COUNT(*) AS total
       FROM dbo.item_inventaris
-      WHERE aktif = 1 AND nama_item LIKE @keyword
+      WHERE aktif = @active AND nama_item LIKE @keyword
     `);
   const total = Number(count.recordset[0].total);
   const offset = pageOffset(page, pageSize, total);
@@ -521,13 +548,14 @@ export const searchInventory = endpoint(async (req) => {
 
   const result = await pool.request()
     .input('keyword', sql.NVarChar(100), keyword)
+    .input('active', sql.Bit, req.body.aktif)
     .input('offset', sql.Int, offset)
     .input('pageSize', sql.Int, pageSize)
     .query(`
-      SELECT id_item, nama_item, tipe, satuan, stok_saat_ini, batas_minimum,
+      SELECT id_item, nama_item, tipe, satuan, stok_saat_ini, batas_minimum, aktif,
              CASE WHEN batas_minimum IS NULL OR stok_saat_ini <= batas_minimum THEN 'ERR-STK-05' ELSE NULL END AS info
       FROM dbo.item_inventaris
-      WHERE aktif = 1 AND nama_item LIKE @keyword
+      WHERE aktif = @active AND nama_item LIKE @keyword
       ORDER BY nama_item, id_item
       OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY
     `);
@@ -958,18 +986,31 @@ export const updateInventoryItem = endpoint(async (req) => withTransaction(async
   return { id_item: id, aktif };
 }, requestContext(req)));
 
-export const deleteInventoryItem = endpoint(async (req) => withTransaction(async (trx) => {
+export const setInventoryItemActive = endpoint(async (req) => withTransaction(async (trx) => {
   const id = Number(req.params.id_item);
   const existing = await new sql.Request(trx).input('id', sql.Int, id).query(`
-    SELECT id_item, CASE WHEN ${inventoryUsed} THEN 1 ELSE 0 END AS digunakan
+    SELECT id_item, aktif
     FROM dbo.item_inventaris WITH (UPDLOCK, HOLDLOCK) WHERE id_item = @id
   `);
-  if (!existing.recordset[0]) throw new AppError('ERR-STK-02', 404);
-  if (existing.recordset[0].digunakan) {
-    throw new AppError('ERR-STK-04', 409, 'Item sudah digunakan; nonaktifkan melalui aktif = false');
+  const item = existing.recordset[0];
+  if (!item) throw new AppError('ERR-STK-02', 404);
+  const aktif = req.body.aktif as boolean;
+  if (Boolean(item.aktif) !== aktif) {
+    await new sql.Request(trx).input('id', sql.Int, id).input('aktif', sql.Bit, aktif).query(`
+      UPDATE dbo.item_inventaris
+      SET aktif = @aktif, diubah_pada = SYSUTCDATETIME()
+      WHERE id_item = @id
+    `);
+    await logService.log({
+      transaction: trx,
+      actorId: req.user!.id,
+      ip: req.ip,
+      aksi: aktif ? 'ITEM_INVENTARIS_DIAKTIFKAN' : 'ITEM_INVENTARIS_DINONAKTIFKAN',
+      entitas: 'ItemInventaris',
+      entitasId: id,
+      dataLama: { aktif: Boolean(item.aktif) },
+      dataBaru: { aktif },
+    });
   }
-  await new sql.Request(trx).input('id', sql.Int, id).query(`DELETE FROM dbo.item_inventaris WHERE id_item = @id`);
-  await logService.log({ transaction: trx, actorId: req.user!.id, ip: req.ip,
-    aksi: 'ITEM_INVENTARIS_DIHAPUS', entitas: 'ItemInventaris', entitasId: id });
-  return { id_item: id, dihapus: true };
+  return { id_item: id, aktif };
 }, requestContext(req)));

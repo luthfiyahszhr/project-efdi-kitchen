@@ -114,6 +114,7 @@ export async function getBootstrapMenuAddons(
     JOIN dbo.produk_grup_addon pg ON pg.id_produk = p.id_produk
     JOIN dbo.grup_addon g ON g.id_grup_addon = pg.id_grup_addon AND g.aktif = 1
     JOIN dbo.opsi_addon o ON o.id_grup_addon = g.id_grup_addon AND o.aktif = 1
+    WHERE pg.aktif = 1
     ORDER BY p.id_produk, pg.urutan, g.id_grup_addon, o.urutan, o.id_opsi
   `);
   return groupMenuAddonRows(res.recordset);
@@ -127,6 +128,7 @@ export async function getProductAddonMappings(): Promise<
     SELECT pg.id_produk, pg.id_grup_addon, g.nama_grup, pg.urutan, g.aktif
     FROM dbo.produk_grup_addon pg
     JOIN dbo.grup_addon g ON g.id_grup_addon = pg.id_grup_addon
+    WHERE pg.aktif = 1
     ORDER BY pg.id_produk, pg.urutan, pg.id_grup_addon
   `);
   const map = new Map<number, Array<{ id_grup_addon: number; nama_grup: string; urutan: number; aktif: boolean }>>();
@@ -146,7 +148,7 @@ export async function getProductAddonMappings(): Promise<
 export async function listAddonGroups(filters: { kata_kunci?: string; aktif?: boolean } = {}) {
   const pool = await getPool();
   const req = pool.request();
-  const conds: string[] = ['1 = 1'];
+  const conds: string[] = filters.aktif === undefined ? ['g.aktif = 1'] : ['1 = 1'];
   if (filters.kata_kunci) {
     req.input('kw', sql.NVarChar(105), `%${filters.kata_kunci}%`);
     conds.push('g.nama_grup LIKE @kw');
@@ -156,6 +158,7 @@ export async function listAddonGroups(filters: { kata_kunci?: string; aktif?: bo
     conds.push('g.aktif = @aktif');
   }
 
+  const optionsReq = pool.request().input('includeInactive', sql.Bit, filters.aktif === false);
   const [groupsRes, optionsRes, compRes] = await Promise.all([
     req.query(`
       SELECT g.id_grup_addon, g.nama_grup, g.min_pilih, g.maks_pilih, g.aktif
@@ -163,15 +166,17 @@ export async function listAddonGroups(filters: { kata_kunci?: string; aktif?: bo
       WHERE ${conds.join(' AND ')}
       ORDER BY g.id_grup_addon
     `),
-    pool.request().query(`
+    optionsReq.query(`
       SELECT o.id_opsi, o.id_grup_addon, o.nama_opsi, o.harga_tambahan, o.is_default, o.urutan, o.aktif
       FROM dbo.opsi_addon o
+      WHERE @includeInactive = 1 OR o.aktif = 1
       ORDER BY o.id_grup_addon, o.urutan, o.id_opsi
     `),
     pool.request().query(`
       SELECT ka.id_opsi, ka.id_item, ii.nama_item, ii.satuan, ka.jumlah_per_porsi
       FROM dbo.komposisi_addon ka
       JOIN dbo.item_inventaris ii ON ii.id_item = ka.id_item
+      WHERE ka.aktif = 1
       ORDER BY ka.id_opsi, ka.id_item
     `),
   ]);
@@ -297,7 +302,7 @@ export async function listAddonOptions(filters: {
 } = {}) {
   const pool = await getPool();
   const req = pool.request();
-  const conds: string[] = ['1 = 1'];
+  const conds: string[] = ['g.aktif = 1'];
   if (filters.id_grup_addon !== undefined) {
     req.input('idGrup', sql.Int, filters.id_grup_addon);
     conds.push('o.id_grup_addon = @idGrup');
@@ -324,6 +329,7 @@ export async function listAddonOptions(filters: {
       SELECT ka.id_opsi, ka.id_item, ii.nama_item, ii.satuan, ka.jumlah_per_porsi
       FROM dbo.komposisi_addon ka
       JOIN dbo.item_inventaris ii ON ii.id_item = ka.id_item
+      WHERE ka.aktif = 1
       ORDER BY ka.id_opsi, ka.id_item
     `),
   ]);
@@ -363,6 +369,26 @@ async function persistOptionCompositions(
   idOpsi: number,
   komposisi: Array<{ id_item: number; jumlah_per_porsi: string }>,
 ) {
+  const existingResult = await new sql.Request(trx)
+    .input('idOpsi', sql.Int, idOpsi)
+    .query(`SELECT id_item, jumlah_per_porsi, aktif FROM dbo.komposisi_addon WHERE id_opsi = @idOpsi`);
+  const existingByItem = new Map<number, { jumlah: number; aktif: boolean }>();
+  for (const row of existingResult.recordset) {
+    existingByItem.set(row.id_item, {
+      jumlah: Number(row.jumlah_per_porsi),
+      aktif: Boolean(row.aktif),
+    });
+  }
+  const desiredIds = new Set(komposisi.map((comp) => comp.id_item));
+  for (const [idItem, existing] of existingByItem) {
+    if (existing.aktif && !desiredIds.has(idItem)) {
+      await new sql.Request(trx)
+        .input('idOpsi', sql.Int, idOpsi)
+        .input('idItem', sql.Int, idItem)
+        .query(`UPDATE dbo.komposisi_addon SET aktif = 0 WHERE id_opsi = @idOpsi AND id_item = @idItem`);
+    }
+  }
+
   for (const comp of komposisi) {
     const item = await new sql.Request(trx)
       .input('idItem', sql.Int, comp.id_item)
@@ -370,14 +396,22 @@ async function persistOptionCompositions(
     if (!item.recordset[0]) {
       throw new AppError('ERR-CAT-02', 422, 'Komposisi add-on memakai item inventaris yang tidak tersedia');
     }
-    await new sql.Request(trx)
+    const request = new sql.Request(trx)
       .input('idOpsi', sql.Int, idOpsi)
       .input('idItem', sql.Int, comp.id_item)
-      .input('jumlah', sql.Decimal(10, 3), Number(comp.jumlah_per_porsi))
-      .query(`
-        INSERT INTO dbo.komposisi_addon (id_opsi, id_item, jumlah_per_porsi)
-        VALUES (@idOpsi, @idItem, @jumlah)
+      .input('jumlah', sql.Decimal(10, 3), Number(comp.jumlah_per_porsi));
+    if (existingByItem.has(comp.id_item)) {
+      await request.query(`
+        UPDATE dbo.komposisi_addon
+        SET jumlah_per_porsi = @jumlah, aktif = 1
+        WHERE id_opsi = @idOpsi AND id_item = @idItem
       `);
+    } else {
+      await request.query(`
+        INSERT INTO dbo.komposisi_addon (id_opsi, id_item, jumlah_per_porsi, aktif)
+        VALUES (@idOpsi, @idItem, @jumlah, 1)
+      `);
+    }
   }
 }
 
@@ -476,10 +510,6 @@ export async function updateAddonOption(
         WHERE id_opsi = @idOpsi
       `);
 
-    await new sql.Request(trx)
-      .input('idOpsi', sql.Int, idOpsi)
-      .query(`DELETE FROM dbo.komposisi_addon WHERE id_opsi = @idOpsi`);
-
     await persistOptionCompositions(trx, idOpsi, payload.komposisi);
 
     return {
@@ -516,10 +546,13 @@ export async function syncProductAddonGroupsInTrx(
 
   const currentRes = await new sql.Request(trx)
     .input('idProduk', sql.Int, idProduk)
-    .query(`SELECT id_grup_addon, urutan FROM dbo.produk_grup_addon WHERE id_produk = @idProduk`);
+    .query(`SELECT id_grup_addon, urutan, aktif FROM dbo.produk_grup_addon WHERE id_produk = @idProduk`);
   const currentMap = new Map<number, number>();
+  const allMap = new Map<number, { urutan: number; aktif: boolean }>();
   for (const row of currentRes.recordset) {
-    currentMap.set(row.id_grup_addon, Number(row.urutan));
+    const mapping = { urutan: Number(row.urutan), aktif: Boolean(row.aktif) };
+    allMap.set(row.id_grup_addon, mapping);
+    if (mapping.aktif) currentMap.set(row.id_grup_addon, mapping.urutan);
   }
 
   const desiredIds = new Set(groups.map((g) => g.id_grup_addon));
@@ -530,29 +563,30 @@ export async function syncProductAddonGroupsInTrx(
       await new sql.Request(trx)
         .input('idProduk', sql.Int, idProduk)
         .input('idGrup', sql.Int, existingGroupId)
-        .query(`DELETE FROM dbo.produk_grup_addon WHERE id_produk = @idProduk AND id_grup_addon = @idGrup`);
+        .query(`UPDATE dbo.produk_grup_addon SET aktif = 0 WHERE id_produk = @idProduk AND id_grup_addon = @idGrup`);
     }
   }
 
   // Pasang grup baru atau perbarui urutan
   for (const g of groups) {
-    if (!currentMap.has(g.id_grup_addon)) {
+    const existing = allMap.get(g.id_grup_addon);
+    if (!existing) {
       await new sql.Request(trx)
         .input('idProduk', sql.Int, idProduk)
         .input('idGrup', sql.Int, g.id_grup_addon)
         .input('urutan', sql.TinyInt, g.urutan)
         .query(`
-          INSERT INTO dbo.produk_grup_addon (id_produk, id_grup_addon, urutan)
-          VALUES (@idProduk, @idGrup, @urutan)
+          INSERT INTO dbo.produk_grup_addon (id_produk, id_grup_addon, urutan, aktif)
+          VALUES (@idProduk, @idGrup, @urutan, 1)
         `);
-    } else if (currentMap.get(g.id_grup_addon) !== g.urutan) {
+    } else if (!existing.aktif || existing.urutan !== g.urutan) {
       await new sql.Request(trx)
         .input('idProduk', sql.Int, idProduk)
         .input('idGrup', sql.Int, g.id_grup_addon)
         .input('urutan', sql.TinyInt, g.urutan)
         .query(`
           UPDATE dbo.produk_grup_addon
-          SET urutan = @urutan
+          SET urutan = @urutan, aktif = 1
           WHERE id_produk = @idProduk AND id_grup_addon = @idGrup
         `);
     }
@@ -572,7 +606,7 @@ export async function attachProductAddonGroup(
       .query(`SELECT id_grup_addon FROM dbo.grup_addon WHERE id_grup_addon = @idGrup`);
     const existingRes = await new sql.Request(trx)
       .input('idProduk', sql.Int, idProduk).input('idGrup', sql.Int, idGrupAddon)
-      .query(`SELECT urutan FROM dbo.produk_grup_addon WITH (UPDLOCK, HOLDLOCK)
+      .query(`SELECT urutan, aktif FROM dbo.produk_grup_addon WITH (UPDLOCK, HOLDLOCK)
         WHERE id_produk = @idProduk AND id_grup_addon = @idGrup`);
 
     if (!prodRes.recordset[0]) throw new AppError('ERR-CAT-01', 404);
@@ -585,7 +619,7 @@ export async function attachProductAddonGroup(
         .input('urutan', sql.TinyInt, urutan)
         .query(`
           UPDATE dbo.produk_grup_addon
-          SET urutan = @urutan
+          SET urutan = @urutan, aktif = 1
           WHERE id_produk = @idProduk AND id_grup_addon = @idGrup
         `);
     } else {
@@ -594,8 +628,8 @@ export async function attachProductAddonGroup(
         .input('idGrup', sql.Int, idGrupAddon)
         .input('urutan', sql.TinyInt, urutan)
         .query(`
-          INSERT INTO dbo.produk_grup_addon (id_produk, id_grup_addon, urutan)
-          VALUES (@idProduk, @idGrup, @urutan)
+          INSERT INTO dbo.produk_grup_addon (id_produk, id_grup_addon, urutan, aktif)
+          VALUES (@idProduk, @idGrup, @urutan, 1)
         `);
     }
 
@@ -614,17 +648,26 @@ export async function detachProductAddonGroup(
       .query(`SELECT id_produk FROM dbo.produk WITH (UPDLOCK, HOLDLOCK) WHERE id_produk = @idProduk`);
     if (!prodRes.recordset[0]) throw new AppError('ERR-CAT-01', 404);
 
-    const del = await new sql.Request(trx)
+    const existing = await new sql.Request(trx)
       .input('idProduk', sql.Int, idProduk)
       .input('idGrup', sql.Int, idGrupAddon)
       .query(`
-        DELETE FROM dbo.produk_grup_addon
+        SELECT aktif FROM dbo.produk_grup_addon WITH (UPDLOCK, HOLDLOCK)
         WHERE id_produk = @idProduk AND id_grup_addon = @idGrup
       `);
-    if (del.rowsAffected[0] === 0) {
+    if (!existing.recordset[0]) {
       throw new AppError('ERR-VAL-06', 404, 'Pemetaan grup add-on pada produk tidak ditemukan');
     }
+    if (existing.recordset[0].aktif) {
+      await new sql.Request(trx)
+        .input('idProduk', sql.Int, idProduk)
+        .input('idGrup', sql.Int, idGrupAddon)
+        .query(`
+          UPDATE dbo.produk_grup_addon SET aktif = 0
+          WHERE id_produk = @idProduk AND id_grup_addon = @idGrup
+        `);
+    }
 
-    return { id_produk: idProduk, id_grup_addon: idGrupAddon, dilepas: true };
+    return { id_produk: idProduk, id_grup_addon: idGrupAddon, aktif: false };
   }, context);
 }

@@ -77,7 +77,7 @@ export const bootstrap: RequestHandler = async (req, res, next) => {
         SELECT kp.id_produk, kp.id_item, kp.jumlah_per_porsi
         FROM dbo.komposisi_paket kp
         JOIN dbo.produk p ON p.id_produk = kp.id_produk
-        ${isStaff ? '' : 'WHERE p.aktif = 1'}
+        WHERE kp.aktif = 1 ${isStaff ? '' : 'AND p.aktif = 1'}
       `),
       getBootstrapMenuAddons(isStaff),
       isStaff ? getProductAddonMappings() : Promise.resolve(new Map()),

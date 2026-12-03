@@ -12,7 +12,7 @@ export const loadSession: RequestHandler = async (req, res, next) => {
 };
 
 export const requireCsrf: RequestHandler = (req, res, next) => {
-  if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return next();
+  if (!['POST', 'PUT', 'PATCH'].includes(req.method)) return next();
   if (!req.session) return next(new AppError('ERR-AUTH-04', 401));
   if (!csrfMatches(req.get('X-CSRF-Token'), req.session)) {
     return next(new AppError('ERR-AUTH-04', 403, 'Token CSRF tidak valid'));

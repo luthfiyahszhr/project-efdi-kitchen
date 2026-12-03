@@ -77,12 +77,12 @@ export async function productionNeeds(kode: string) {
     .query(`
       WITH kebutuhan AS (
         SELECT dp.id_pesanan, kp.id_item, kp.jumlah_per_porsi * dp.jumlah_porsi AS jumlah
-        FROM dbo.detail_pesanan dp JOIN dbo.komposisi_paket kp ON kp.id_produk = dp.id_produk
+        FROM dbo.detail_pesanan dp JOIN dbo.komposisi_paket kp ON kp.id_produk = dp.id_produk AND kp.aktif = 1
         UNION ALL
         SELECT dp.id_pesanan, ka.id_item, ka.jumlah_per_porsi * dp.jumlah_porsi
         FROM dbo.detail_pesanan dp
         JOIN dbo.detail_pesanan_addon dpa ON dpa.id_detail = dp.id_detail
-        JOIN dbo.komposisi_addon ka ON ka.id_opsi = dpa.id_opsi
+        JOIN dbo.komposisi_addon ka ON ka.id_opsi = dpa.id_opsi AND ka.aktif = 1
       )
       SELECT ii.id_item, ii.nama_item, ii.satuan, SUM(k.jumlah) AS total_kebutuhan,
              ii.stok_saat_ini AS stok_tersedia,
@@ -134,13 +134,13 @@ export async function consumeStock({ user, kode, ip }: { user: AuthUser; kode: s
         FROM (
           SELECT kp.id_item, kp.jumlah_per_porsi * dp.jumlah_porsi AS jumlah
           FROM dbo.detail_pesanan dp
-          JOIN dbo.komposisi_paket kp ON kp.id_produk = dp.id_produk
+          JOIN dbo.komposisi_paket kp ON kp.id_produk = dp.id_produk AND kp.aktif = 1
           WHERE dp.id_pesanan = @id
           UNION ALL
           SELECT ka.id_item, ka.jumlah_per_porsi * dp.jumlah_porsi
           FROM dbo.detail_pesanan dp
           JOIN dbo.detail_pesanan_addon dpa ON dpa.id_detail = dp.id_detail
-          JOIN dbo.komposisi_addon ka ON ka.id_opsi = dpa.id_opsi
+          JOIN dbo.komposisi_addon ka ON ka.id_opsi = dpa.id_opsi AND ka.aktif = 1
           WHERE dp.id_pesanan = @id
         ) k
         GROUP BY k.id_item

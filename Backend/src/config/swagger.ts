@@ -73,7 +73,7 @@ const options: swaggerJsdoc.OAS3Options = {
     openapi: '3.0.3',
     info: {
       title: 'EFDI Kitchen API',
-      description: 'Kontrak API Efdi Kitchen sesuai TSD v2.0 Final. Endpoint bisnis memakai POST, PUT, PATCH, DELETE, dan GET katalog dan sesi cookie dengan perlindungan CSRF.',
+      description: 'Kontrak API Efdi Kitchen sesuai TSD v2.0 Final. Endpoint bisnis memakai POST, PUT, dan PATCH; sesi cookie dilindungi CSRF.',
       version: '2.0.0',
     },
     servers: [{ url: '/', description: 'Server EFDI Kitchen' }],
@@ -378,11 +378,6 @@ Object.assign(definition.paths, {
   '/api/app/bootstrap': { post: operation('Sesi', 'Bootstrap pengguna, katalog add-on, snapshot pesanan dan persenDp') },
   '/api/auth/me': { post: operation('Auth', 'Profil pengguna berbasis email') },
   '/api/katalog/{id_produk}': {
-    get: {
-      tags: ['Katalog'], summary: 'Detail produk aktif beserta grupAddOn', security: [],
-      parameters: [{ in: 'path', name: 'id_produk', required: true, schema: { type: 'integer', minimum: 1 } }],
-      responses: { 200: { description: 'Produk beserta grupAddOn.', content: { 'application/json': { schema: envelope } } } },
-    },
     post: operation('Katalog', 'Alias detail produk beserta grupAddOn', {}, 200, 'application/json', 'id_produk'),
   },
   '/api/admin/grup-addon/cari': { post: operation('Admin - Add-On', 'Daftar grup add-on dan opsi beserta resep', { kata_kunci: '', aktif: true }) },
@@ -393,12 +388,14 @@ Object.assign(definition.paths, {
   '/api/admin/opsi-addon/{id_opsi}': { put: operation('Admin - Add-On', 'Ganti opsi beserta seluruh resep; aktif=false untuk nonaktif', addonOptionExample, 200, 'application/json', 'id_opsi') },
   '/api/admin/produk/{id_produk}/grup-addon': {
     post: operation('Admin - Add-On', 'Pasang grup atau ubah urutan', { id_grup_addon: 1, urutan: 0 }, 200, 'application/json', 'id_produk'),
-    delete: operation('Admin - Add-On', 'Lepas grup dari produk', { id_grup_addon: 1 }, 200, 'application/json', 'id_produk'),
+    patch: operation('Admin - Add-On', 'Nonaktifkan pemetaan grup pada produk', { id_grup_addon: 1 }, 200, 'application/json', 'id_produk'),
   },
   '/api/admin/pesanan/{id_pesanan}/detail': { post: operation('Admin - Pesanan', 'Detail pesanan termasuk snapshot addons dan DP', {}, 200, 'application/json', 'id_pesanan') },
   '/api/admin/item/{id_item}': {
     put: operation('Admin - Inventaris', 'Ubah item; satuan terkunci jika pernah digunakan', { nama_item: 'Beras', tipe: 'BAHAN_BAKU', satuan: 'kg', aktif: true }, 200, 'application/json', 'id_item'),
-    delete: operation('Admin - Inventaris', 'Hapus item yang belum digunakan', {}, 200, 'application/json', 'id_item'),
+  },
+  '/api/admin/item/{id_item}/aktif': {
+    patch: operation('Admin - Inventaris', 'Nonaktifkan atau pulihkan item inventaris', { aktif: false }, 200, 'application/json', 'id_item'),
   },
   '/api/admin/audit-log': { post: operation('Admin - Audit', 'Owner: baca audit melalui SP, waktu respons WIB', {
     aksi: null, entitas: null, dari: '2026-12-01', sampai: '2026-12-04', max_baris: 200,
@@ -419,10 +416,10 @@ const contracts: Array<[string, string, string]> = [
   ['/api/admin/opsi-addon/cari', 'post', 'addonOptionSearchSchema'], ['/api/admin/opsi-addon', 'post', 'addonOptionFormSchema'],
   ['/api/admin/opsi-addon/{id_opsi}', 'put', 'addonOptionFormSchema'],
   ['/api/admin/produk/{id_produk}/grup-addon', 'post', 'productAddonAttachSchema'],
-  ['/api/admin/produk/{id_produk}/grup-addon', 'delete', 'productAddonDetachSchema'],
+  ['/api/admin/produk/{id_produk}/grup-addon', 'patch', 'productAddonDetachSchema'],
   ['/api/admin/pesanan/{id_pesanan}/detail', 'post', 'emptyBodySchema'],
   ['/api/admin/item', 'post', 'inventoryCreateSchema'], ['/api/admin/item/{id_item}', 'put', 'inventoryUpdateSchema'],
-  ['/api/admin/item/{id_item}', 'delete', 'emptyBodySchema'], ['/api/admin/audit-log', 'post', 'auditLogSearchSchema'],
+  ['/api/admin/item/{id_item}/aktif', 'patch', 'activeProductSchema'], ['/api/admin/audit-log', 'post', 'auditLogSearchSchema'],
   ['/api/admin/operasional', 'put', 'operationalSettingsSchema'], ['/api/admin/operasional/detail', 'post', 'emptyBodySchema'],
   ['/api/admin/pembayaran/cari', 'post', 'paymentSearchSchema'], ['/api/admin/pembayaran/{id_pembayaran}/bukti', 'post', 'emptyBodySchema'],
   ['/api/admin/pembayaran/{id_pembayaran}/verifikasi', 'post', 'paymentVerifySchema'],
@@ -494,7 +491,6 @@ for (const [path, method, name, status] of [
   ['/api/pesanan', 'post', 'OrderWithAddons', 201],
   ['/api/pesanan/status', 'post', 'OrderWithAddons', 200],
   ['/api/admin/pesanan/{id_pesanan}/detail', 'post', 'OrderWithAddons', 200],
-  ['/api/katalog/{id_produk}', 'get', 'ProductWithAddons', 200],
   ['/api/katalog/{id_produk}', 'post', 'ProductWithAddons', 200],
   ['/api/katalog/{id_produk}/detail', 'post', 'ProductWithAddons', 200],
   ['/api/app/bootstrap', 'post', 'Bootstrap', 200],
