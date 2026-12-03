@@ -468,8 +468,8 @@ export const AdminPaymentsPage: React.FC = () => {
                         </span>
                       </div>
                       <div className="flex justify-between">
-                        <span className="text-[#55645A]">DP Minimum (50%)</span>
-                        <span className="font-mono">
+                        <span className="text-[#525E54]">Nominal DP Minimum Nota</span>
+                        <span className="code-reference font-semibold text-[#1D2820]">
                           {formatRupiah(selectedOrder.dpMinimumNota)}
                         </span>
                       </div>

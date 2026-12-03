@@ -115,6 +115,10 @@ export const PaymentUploadPage: React.FC = () => {
   const mins = Math.floor(secondsLeft / 60);
   const secs = secondsLeft % 60;
   const countdownText = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  const dpPercentSnapshot =
+    order.totalHarga > 0
+      ? Math.round((order.dpMinimumNota / order.totalHarga) * 100)
+      : null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -175,7 +179,7 @@ export const PaymentUploadPage: React.FC = () => {
       <div className="animate-fade-up mx-auto max-w-4xl px-4 py-8 sm:px-6 space-y-6">
         <Link
           to={`/pesanan/${order.kodePesanan}`}
-          className="inline-flex items-center gap-2 text-sm font-semibold text-[#245C3D] hover:underline"
+          className="inline-flex items-center gap-2 text-sm font-semibold text-[#205236] hover:underline"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           Kembali ke Status Pesanan
@@ -183,15 +187,15 @@ export const PaymentUploadPage: React.FC = () => {
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-[#243128] sm:text-3xl">
+            <h1 className="font-brand text-2xl font-bold tracking-tight text-[#1D2820] sm:text-3xl">
               Unggah Bukti Pembayaran
             </h1>
-            <p className="mt-1 text-sm text-[#55645A]">
+            <p className="mt-1 text-sm text-[#525E54]">
               Kode Pesanan:{' '}
-              <strong className="tracking-wide text-[#245C3D]">
+              <strong className="code-reference font-semibold text-[#205236]">
                 {order.kodePesanan}
               </strong>{' '}
-              • {order.nomorNota}
+              • <span className="code-reference">{order.nomorNota}</span>
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -206,31 +210,36 @@ export const PaymentUploadPage: React.FC = () => {
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Billing Summary & Transfer Info */}
           <div className="lg:col-span-5 space-y-4">
-            <div className="rounded-2xl border border-[#DCE5DA] bg-[#F5F7F4] p-5 space-y-3 text-sm">
-              <h2 className="text-base font-bold text-[#243128]">
+            <div className="rounded-2xl border border-[#DFDBD0] bg-[#F4F2EC] p-5 space-y-3 text-sm">
+              <h2 className="font-brand text-lg font-semibold text-[#1D2820]">
                 Ringkasan Tagihan
               </h2>
               <div className="flex justify-between">
-                <span className="text-[#55645A]">Total Tagihan</span>
-                <span className="font-bold">{formatRupiah(order.totalHarga)}</span>
+                <span className="text-[#525E54]">Total Tagihan</span>
+                <span className="font-bold text-[#1D2820] tabular-price">
+                  {formatRupiah(order.totalHarga)}
+                </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-[#55645A]">DP Minimum (50%)</span>
-                <span className="font-semibold">
+                <span className="text-[#525E54]">
+                  DP Minimum Nota
+                  {dpPercentSnapshot !== null ? ` (${dpPercentSnapshot}%)` : ''}
+                </span>
+                <span className="font-semibold text-[#1D2820] tabular-price">
                   {formatRupiah(order.dpMinimumNota)}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-[#55645A]">Sudah Diterima</span>
-                <span className="font-semibold text-[#137333]">
+                <span className="text-[#525E54]">Sudah Diterima</span>
+                <span className="font-semibold text-[#137333] tabular-price">
                   {formatRupiah(paidAmount)}
                 </span>
               </div>
-              <div className="border-t border-[#DCE5DA] pt-3 flex justify-between text-base font-bold text-[#245C3D]">
+              <div className="border-t border-[#DFDBD0] pt-3 flex justify-between text-base font-bold text-[#205236] tabular-price">
                 <span>Sisa Pembayaran Saat Ini</span>
                 <span>{formatRupiah(remaining)}</span>
               </div>
-              <p className="text-xs text-[#55645A]">
+              <p className="text-xs text-[#525E54]">
                 Status pembayaran hanya berubah setelah pengelola memeriksa dan
                 menerima bukti secara manual.
               </p>
@@ -406,6 +415,7 @@ export const PaymentUploadPage: React.FC = () => {
                     value={nominalStr}
                     readOnly={jenis === 'Pelunasan'}
                     onChange={(e) => setCustomDpNominal(e.target.value)}
+                    className="tabular-price"
                     helper={
                       jenis === 'DP'
                         ? `Minimal ${formatRupiah(order.dpMinimumNota)} hingga ${formatRupiah(remaining)}`

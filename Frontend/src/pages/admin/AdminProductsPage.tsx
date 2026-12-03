@@ -2,8 +2,11 @@ import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Edit3,
+  Layers,
   Plus,
   Power,
+  RotateCcw,
+  Search,
   Trash2,
   XCircle,
 } from 'lucide-react';
@@ -13,7 +16,7 @@ import {
   ProductPhoto,
   UploadArea,
 } from '../../components/ui/DataDisplay';
-import { Modal } from '../../components/ui/Feedback';
+import { EmptyState, Modal } from '../../components/ui/Feedback';
 import {
   Button,
   Input,
@@ -24,23 +27,75 @@ import { useApp } from '../../context/AppContext';
 import type { JenisPaket, Product, ProductComposition } from '../../types/domain';
 import { formatRupiah, formatStockNumber } from '../../utils/format';
 
-export const AdminProductsPage: React.FC = () => {
-  const { products, inventory, saveProduct, toggleProductActive, pushToast } = useApp();
+const STANDARD_JENIS_LIST: JenisPaket[] = [
+  'Makan Berat',
+  'Snack',
+  'Lain Lain',
+  'Nasi Box',
+  'Tumpeng',
+  'Prasmanan',
+  'Snack Box',
+];
 
+export const AdminProductsPage: React.FC = () => {
+  const {
+    products,
+    addonGroups,
+    inventory,
+    saveProduct,
+    toggleProductActive,
+    attachProductAddonGroup,
+    detachProductAddonGroup,
+    pushToast,
+  } = useApp();
+
+  const [search, setSearch] = useState('');
+  const [jenisFilter, setJenisFilter] = useState<'Semua' | JenisPaket>('Semua');
+  const [statusFilter, setStatusFilter] = useState<'semua' | 'aktif' | 'nonaktif'>('semua');
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(5);
+  const [pageSize, setPageSize] = useState(10);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | undefined>(undefined);
 
-  const totalPages = Math.max(1, Math.ceil(products.length / pageSize));
+  const availableCategories = useMemo<JenisPaket[]>(() => {
+    const set = new Set<JenisPaket>(products.map((p) => p.jenis));
+    for (const std of STANDARD_JENIS_LIST) {
+      set.add(std);
+    }
+    return Array.from(set);
+  }, [products]);
+
+  const filterCategories = useMemo<('Semua' | JenisPaket)[]>(() => {
+    const used = Array.from(new Set(products.map((p) => p.jenis)));
+    return ['Semua', ...used];
+  }, [products]);
+
+  const filteredProducts = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return products.filter((p) => {
+      if (q) {
+        const hay = `${p.nama} ${p.jenis} ${p.ringkasanIsi} ${p.deskripsi}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      if (jenisFilter !== 'Semua' && p.jenis !== jenisFilter) return false;
+      if (statusFilter === 'aktif' && !p.aktif) return false;
+      if (statusFilter === 'nonaktif' && p.aktif) return false;
+      return true;
+    });
+  }, [jenisFilter, products, search, statusFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredProducts.length / pageSize));
   const safePage = Math.min(page, totalPages);
   const paginatedProducts = useMemo(
-    () => products.slice((safePage - 1) * pageSize, safePage * pageSize),
-    [products, safePage, pageSize]
+    () => filteredProducts.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [filteredProducts, safePage, pageSize]
   );
 
+  const rangeStart = filteredProducts.length === 0 ? 0 : (safePage - 1) * pageSize + 1;
+  const rangeEnd = Math.min(safePage * pageSize, filteredProducts.length);
+
   const [nama, setNama] = useState('');
-  const [jenis, setJenis] = useState<JenisPaket>('Nasi Box');
+  const [jenis, setJenis] = useState<JenisPaket>('Makan Berat');
   const [ringkasanIsi, setRingkasanIsi] = useState('');
   const [deskripsi, setDeskripsi] = useState('');
   const [isiText, setIsiText] = useState('');
@@ -49,13 +104,20 @@ export const AdminProductsPage: React.FC = () => {
   const [fotoName, setFotoName] = useState('');
   const [aktif, setAktif] = useState(true);
   const [komposisi, setKomposisi] = useState<ProductComposition[]>([]);
+  const [draftAddonGroupIds, setDraftAddonGroupIds] = useState<number[]>([]);
+  const [addonBusyId, setAddonBusyId] = useState<number | null>(null);
   const [formError, setFormError] = useState('');
   const [fotoError, setFotoError] = useState('');
+
+  const editingProduct = useMemo(
+    () => (editingId ? products.find((p) => p.id === editingId) : undefined),
+    [editingId, products]
+  );
 
   const openAdd = () => {
     setEditingId(undefined);
     setNama('');
-    setJenis('Nasi Box');
+    setJenis(products[0]?.jenis ?? 'Makan Berat');
     setRingkasanIsi('');
     setDeskripsi('');
     setIsiText('');
@@ -64,6 +126,7 @@ export const AdminProductsPage: React.FC = () => {
     setFotoName('');
     setAktif(true);
     setKomposisi([{ itemId: inventory[0]?.id ?? 1, jumlahPerPorsi: 1 }]);
+    setDraftAddonGroupIds([]);
     setFormError('');
     setFotoError('');
     setModalOpen(true);
@@ -81,6 +144,11 @@ export const AdminProductsPage: React.FC = () => {
     setFotoName(p.fotoUrl ? `${p.nama}.jpg` : '');
     setAktif(p.aktif);
     setKomposisi(p.komposisi.map((k) => ({ ...k })));
+    const activeMappedIds =
+      p.produkGrupAddOn && p.produkGrupAddOn.length > 0
+        ? p.produkGrupAddOn.filter((m) => m.aktif).map((m) => m.id_grup_addon)
+        : (p.grupAddOn ?? []).map((g) => g.id_grup_addon);
+    setDraftAddonGroupIds(activeMappedIds);
     setFormError('');
     setFotoError('');
     setModalOpen(true);
@@ -127,6 +195,14 @@ export const AdminProductsPage: React.FC = () => {
       fotoUrl,
       aktif,
       komposisi: cleanComp,
+      ...(editingId === undefined
+        ? {
+            grupAddon: draftAddonGroupIds.map((gid, idx) => ({
+              id_grup_addon: gid,
+              urutan: idx + 1,
+            })),
+          }
+        : {}),
     });
 
     if (!res.ok) {
@@ -137,10 +213,45 @@ export const AdminProductsPage: React.FC = () => {
     setModalOpen(false);
   };
 
+  const handleToggleExistingAddonMapping = async (
+    groupId: number,
+    currentlyActive: boolean,
+    nextUrutan: number
+  ) => {
+    if (!editingId) {
+      setDraftAddonGroupIds((prev) =>
+        currentlyActive ? prev.filter((id) => id !== groupId) : [...prev, groupId]
+      );
+      return;
+    }
+
+    setAddonBusyId(groupId);
+    try {
+      const res = currentlyActive
+        ? await detachProductAddonGroup(editingId, groupId)
+        : await attachProductAddonGroup(editingId, groupId, nextUrutan);
+      if (!res.ok) {
+        setFormError(res.error || 'Pemetaan grup add-on gagal diperbarui.');
+      }
+    } finally {
+      setAddonBusyId(null);
+    }
+  };
+
+  const hasFilters =
+    search.trim() !== '' || jenisFilter !== 'Semua' || statusFilter !== 'semua';
+
+  const resetFilters = () => {
+    setSearch('');
+    setJenisFilter('Semua');
+    setStatusFilter('semua');
+    setPage(1);
+  };
+
   return (
     <AdminLayout
       title="Kelola Katalog Paket"
-      subtitle="Atur paket katering, harga per porsi, foto, status aktif, serta komposisi bahan dan kemasan per porsi."
+      subtitle="Atur menu paket katering, harga per porsi, foto, status aktif, komposisi bahan, serta pemetaan grup add-on."
       actions={
         <Button variant="primary" size="sm" onClick={openAdd}>
           <Plus className="h-4 w-4" aria-hidden="true" />
@@ -149,119 +260,241 @@ export const AdminProductsPage: React.FC = () => {
       }
     >
       <div className="space-y-4">
-        <section className="overflow-hidden rounded-2xl border border-[#DCE5DA] bg-white">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[780px] text-sm">
-              <thead className="bg-[#EEF5EC] text-xs font-semibold text-[#243128]">
-                <tr>
-                  <th className="px-4 py-3 text-left">Paket</th>
-                  <th className="px-4 py-3 text-left">Jenis</th>
-                  <th className="px-4 py-3 text-right">Harga/Porsi</th>
-                  <th className="px-4 py-3 text-left">Komposisi</th>
-                  <th className="px-4 py-3 text-left">Status</th>
-                  <th className="px-4 py-3 text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#EEF2EC]">
-                {paginatedProducts.map((p) => (
-                  <tr key={p.id} className="hover:bg-[#F5F7F4]/70">
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-3">
-                        <ProductPhoto
-                          src={p.fotoUrl}
-                          alt={p.nama}
-                          className="h-12 w-16 shrink-0 rounded-lg"
-                        />
-                        <div className="min-w-0">
-                          <p className="font-bold text-[#243128]">{p.nama}</p>
-                          <p className="max-w-xs truncate text-xs text-[#55645A]">
-                            {p.ringkasanIsi}
-                          </p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-xs font-medium text-[#243128] whitespace-nowrap">
-                      {p.jenis}
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono font-bold text-[#245C3D] whitespace-nowrap">
-                      {formatRupiah(p.hargaPerPorsi)}
-                    </td>
-                    <td className="px-4 py-3 text-xs text-[#55645A]">
-                      {p.komposisi.length} item (
-                      {p.komposisi
-                        .slice(0, 2)
-                        .map((k) => {
-                          const inv = inventory.find((i) => i.id === k.itemId);
-                          return inv
-                            ? `${inv.nama} ${formatStockNumber(k.jumlahPerPorsi)} ${inv.satuan}`
-                            : '';
-                        })
-                        .join(', ')}
-                      {p.komposisi.length > 2 ? ', ...' : ''})
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      {p.aktif ? (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-[#A8DAB5] bg-[#E6F4EA] px-2.5 py-1 text-xs font-semibold text-[#137333]">
-                          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          Aktif
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-neutral-300 bg-neutral-100 px-2.5 py-1 text-xs font-semibold text-neutral-700">
-                          <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                          Nonaktif
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-2">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => openEdit(p)}
-                        >
-                          <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                          Sunting
-                        </Button>
-                        <Button
-                          variant={p.aktif ? 'ghost' : 'secondary'}
-                          size="sm"
-                          onClick={async () => {
-                            const result = await toggleProductActive(p.id);
-                            if (!result.ok) {
-                              pushToast({
-                                type: 'error',
-                                title: 'Status produk gagal diubah',
-                                message: result.error,
-                              });
-                            }
-                          }}
-                        >
-                          <Power className="h-3.5 w-3.5" aria-hidden="true" />
-                          {p.aktif ? 'Nonaktifkan' : 'Aktifkan'}
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
+        {/* Search, Category & Status Filter Bar */}
+        <section className="card-editorial rounded-2xl p-4 space-y-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="relative flex-1">
+              <Search
+                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#525E54]"
+                aria-hidden="true"
+              />
+              <label htmlFor="admin-prod-search" className="sr-only">
+                Cari menu paket
+              </label>
+              <input
+                id="admin-prod-search"
+                type="search"
+                maxLength={100}
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Cari nama menu atau isi paket..."
+                className="min-h-[40px] w-full rounded-[10px] border border-[#CFC9BC] bg-[#FBF9F5] pl-10 pr-3.5 text-sm text-[#1D2820] placeholder:text-[#788279] focus:border-[#205236] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#205236]/15"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Filter jenis menu"
+                value={jenisFilter}
+                onChange={(e) => {
+                  setJenisFilter(e.target.value as 'Semua' | JenisPaket);
+                  setPage(1);
+                }}
+                className="min-h-[40px] rounded-[10px] border border-[#CFC9BC] bg-[#FBF9F5] px-3 text-xs font-semibold text-[#1D2820] focus:border-[#205236] focus:bg-white focus:outline-none cursor-pointer"
+              >
+                {filterCategories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat === 'Semua' ? 'Semua Jenis' : cat}
+                  </option>
                 ))}
-              </tbody>
-            </table>
+              </select>
+
+              <select
+                aria-label="Filter status aktif menu"
+                value={statusFilter}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value as 'semua' | 'aktif' | 'nonaktif');
+                  setPage(1);
+                }}
+                className="min-h-[40px] rounded-[10px] border border-[#CFC9BC] bg-[#FBF9F5] px-3 text-xs font-semibold text-[#1D2820] focus:border-[#205236] focus:bg-white focus:outline-none cursor-pointer"
+              >
+                <option value="semua">Semua Status</option>
+                <option value="aktif">Aktif</option>
+                <option value="nonaktif">Nonaktif</option>
+              </select>
+
+              {hasFilters && (
+                <Button variant="ghost" size="sm" onClick={resetFilters}>
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                  Reset
+                </Button>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#EFECE4] pt-2.5 text-xs text-[#525E54] tabular-nums">
+            <span>
+              {filteredProducts.length > 0 ? (
+                <>
+                  Menampilkan{' '}
+                  <strong className="font-semibold text-[#1D2820]">
+                    {rangeStart}–{rangeEnd}
+                  </strong>{' '}
+                  dari{' '}
+                  <strong className="font-semibold text-[#1D2820]">
+                    {filteredProducts.length}
+                  </strong>{' '}
+                  menu
+                </>
+              ) : (
+                <>Tidak ada menu yang sesuai filter</>
+              )}
+            </span>
+            <span>Total katalog terdaftar: {products.length} menu</span>
           </div>
         </section>
 
-        <Pagination
-          page={safePage}
-          totalPages={totalPages}
-          totalItems={products.length}
-          pageSize={pageSize}
-          itemLabel="paket"
-          pageSizeOptions={[5, 10, 20]}
-          alwaysShow
-          onPageChange={setPage}
-          onPageSizeChange={(nextSize) => {
-            setPageSize(nextSize);
-            setPage(1);
-          }}
-        />
+        {filteredProducts.length === 0 ? (
+          <EmptyState
+            title="Menu tidak ditemukan"
+            description="Tidak ada menu yang cocok dengan pencarian atau filter status yang dipilih."
+            action={
+              hasFilters ? (
+                <Button variant="secondary" size="sm" onClick={resetFilters}>
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                  Atur Ulang Filter
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : (
+          <>
+            <section className="card-editorial overflow-hidden rounded-2xl">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[820px] text-sm">
+                  <thead className="bg-[#EBF3EA] text-xs font-semibold text-[#1D2820]">
+                    <tr>
+                      <th className="px-4 py-3 text-left">Menu Paket</th>
+                      <th className="px-4 py-3 text-left">Jenis</th>
+                      <th className="px-4 py-3 text-right">Harga/Porsi</th>
+                      <th className="px-4 py-3 text-left">Komposisi &amp; Add-On</th>
+                      <th className="px-4 py-3 text-left">Status</th>
+                      <th className="px-4 py-3 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EFECE4]">
+                    {paginatedProducts.map((p) => {
+                      const activeAddonCount =
+                        p.produkGrupAddOn !== undefined && p.produkGrupAddOn.length > 0
+                          ? p.produkGrupAddOn.filter((m) => m.aktif).length
+                          : (p.grupAddOn?.length ?? 0);
+
+                      return (
+                        <tr key={p.id} className="hover:bg-[#FBF9F5]">
+                          <td className="px-4 py-3">
+                            <div className="flex items-center gap-3">
+                              <ProductPhoto
+                                src={p.fotoUrl}
+                                alt={p.nama}
+                                className="h-12 w-16 shrink-0 rounded-lg border border-[#DFDBD0]"
+                              />
+                              <div className="min-w-0">
+                                <p className="font-brand text-base font-semibold text-[#1D2820]">
+                                  {p.nama}
+                                </p>
+                                <p className="max-w-xs truncate text-xs text-[#525E54]">
+                                  {p.ringkasanIsi}
+                                </p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-xs font-semibold text-[#1D2820] whitespace-nowrap">
+                            {p.jenis}
+                          </td>
+                          <td className="px-4 py-3 text-right font-bold text-[#205236] whitespace-nowrap tabular-price">
+                            {formatRupiah(p.hargaPerPorsi)}
+                          </td>
+                          <td className="px-4 py-3 text-xs text-[#525E54] tabular-nums">
+                            <div>
+                              {p.komposisi.length} item (
+                              {p.komposisi
+                                .slice(0, 2)
+                                .map((k) => {
+                                  const inv = inventory.find((i) => i.id === k.itemId);
+                                  return inv
+                                    ? `${inv.nama} ${formatStockNumber(k.jumlahPerPorsi)} ${inv.satuan}`
+                                    : '';
+                                })
+                                .filter(Boolean)
+                                .join(', ')}
+                              {p.komposisi.length > 2 ? ', ...' : ''})
+                            </div>
+                            {activeAddonCount > 0 && (
+                              <span className="mt-1 inline-flex items-center gap-1 rounded-md border border-[#C6D9C3] bg-[#EBF3EA] px-2 py-0.5 text-[11px] font-semibold text-[#205236]">
+                                <Layers className="h-3 w-3" aria-hidden="true" />
+                                {activeAddonCount} grup add-on aktif
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            {p.aktif ? (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-[#A8DAB5] bg-[#E6F4EA] px-2.5 py-1 text-[11.5px] font-semibold leading-none text-[#137333]">
+                                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                Aktif
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-neutral-300 bg-neutral-100 px-2.5 py-1 text-[11.5px] font-semibold leading-none text-neutral-700">
+                                <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                                Nonaktif
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-2">
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => openEdit(p)}
+                              >
+                                <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                                Sunting
+                              </Button>
+                              <Button
+                                variant={p.aktif ? 'ghost' : 'secondary'}
+                                size="sm"
+                                onClick={async () => {
+                                  const result = await toggleProductActive(p.id);
+                                  if (!result.ok) {
+                                    pushToast({
+                                      type: 'error',
+                                      title: 'Status produk gagal diubah',
+                                      message: result.error,
+                                    });
+                                  }
+                                }}
+                              >
+                                <Power className="h-3.5 w-3.5" aria-hidden="true" />
+                                {p.aktif ? 'Nonaktifkan' : 'Aktifkan'}
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <Pagination
+              page={safePage}
+              totalPages={totalPages}
+              totalItems={filteredProducts.length}
+              pageSize={pageSize}
+              itemLabel="menu"
+              pageSizeOptions={[5, 10, 20]}
+              alwaysShow
+              onPageChange={setPage}
+              onPageSizeChange={(nextSize) => {
+                setPageSize(nextSize);
+                setPage(1);
+              }}
+            />
+          </>
+        )}
       </div>
 
       <Modal
@@ -295,10 +528,11 @@ export const AdminProductsPage: React.FC = () => {
               value={jenis}
               onChange={(e) => setJenis(e.target.value as JenisPaket)}
             >
-              <option value="Nasi Box">Nasi Box</option>
-              <option value="Tumpeng">Tumpeng</option>
-              <option value="Prasmanan">Prasmanan</option>
-              <option value="Snack Box">Snack Box</option>
+              {availableCategories.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
             </Select>
           </div>
 
@@ -311,14 +545,15 @@ export const AdminProductsPage: React.FC = () => {
               required
               value={hargaStr}
               onChange={(e) => setHargaStr(e.target.value)}
+              className="tabular-price"
             />
             <div className="flex items-end pb-2">
-              <label className="inline-flex items-center gap-2 text-sm font-semibold text-[#243128] cursor-pointer">
+              <label className="inline-flex items-center gap-2 text-sm font-semibold text-[#1D2820] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={aktif}
                   onChange={(e) => setAktif(e.target.checked)}
-                  className="h-4 w-4 accent-[#245C3D]"
+                  className="h-4 w-4 accent-[#205236]"
                 />
                 <span>Tampilkan sebagai paket aktif di katalog</span>
               </label>
@@ -456,6 +691,76 @@ export const AdminProductsPage: React.FC = () => {
               </div>
             )}
           </div>
+
+          {/*Pemetaan Grup Add-On Produk (POST pasang & PATCH nonaktifkan)*/}
+          {addonGroups.length > 0 && (
+            <div className="rounded-xl border border-[#DFDBD0] bg-[#FBF9F5] p-4 space-y-3">
+              <div>
+                <p className="text-sm font-bold text-[#1D2820]">
+                  Pemetaan Grup Add-On Paket
+                </p>
+                <p className="text-xs text-[#525E54]">
+                  {editingId
+                    ? 'Pasang atau nonaktifkan pemetaan grup add-on pada paket ini secara langsung (soft-delete tanpa menghapus riwayat).'
+                    : 'Pilih grup add-on yang ingin langsung dipasang saat paket baru dibuat.'}
+                </p>
+              </div>
+
+              <div className="space-y-2">
+                {addonGroups
+                  .filter((g) => g.aktif)
+                  .map((group, idx) => {
+                    const existingMap = editingProduct?.produkGrupAddOn?.find(
+                      (m) => m.id_grup_addon === group.id_grup_addon
+                    );
+                    const isMappedActive = editingId
+                      ? existingMap
+                        ? existingMap.aktif
+                        : Boolean(
+                            editingProduct?.grupAddOn?.some(
+                              (g) => g.id_grup_addon === group.id_grup_addon
+                            )
+                          )
+                      : draftAddonGroupIds.includes(group.id_grup_addon);
+
+                    return (
+                      <div
+                        key={group.id_grup_addon}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#DFDBD0] bg-white px-3.5 py-2.5 text-xs"
+                      >
+                        <div>
+                          <p className="font-semibold text-[#1D2820]">
+                            {group.nama_grup}
+                          </p>
+                          <p className="text-[11px] text-[#525E54] tabular-nums">
+                            {group.maks_pilih !== null
+                              ? `Pilih ${group.min_pilih}–${group.maks_pilih}`
+                              : `Min. ${group.min_pilih} (tanpa batas maks.)`}{' '}
+                            • {group.opsi.filter((o) => o.aktif).length} opsi aktif
+                          </p>
+                        </div>
+
+                        <Button
+                          variant={isMappedActive ? 'outline' : 'secondary'}
+                          size="sm"
+                          loading={addonBusyId === group.id_grup_addon}
+                          disabled={addonBusyId !== null}
+                          onClick={() =>
+                            void handleToggleExistingAddonMapping(
+                              group.id_grup_addon,
+                              isMappedActive,
+                              existingMap?.urutan ?? idx + 1
+                            )
+                          }
+                        >
+                          {isMappedActive ? 'Nonaktifkan' : 'Pasang Grup'}
+                        </Button>
+                      </div>
+                    );
+                  })}
+              </div>
+            </div>
+          )}
 
           <div className="flex justify-end gap-3 pt-2">
             <Button variant="outline" onClick={() => setModalOpen(false)}>

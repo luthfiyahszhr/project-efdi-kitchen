@@ -69,6 +69,7 @@ export const PackageCard: React.FC<{
 }> = ({ product, storeOpen, index = 0, onViewDetail, onOrder }) => {
   const highlights = product.isiLengkap.slice(0, 3);
   const extraCount = Math.max(0, product.isiLengkap.length - highlights.length);
+  const addonGroupCount = product.grupAddOn?.length ?? 0;
 
   return (
     <div data-catalog-card className="h-full">
@@ -103,12 +104,12 @@ export const PackageCard: React.FC<{
           />
 
           <div className="absolute left-3 right-3 top-3 flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-md border border-[#DFDBD0] bg-[#FBF9F5]/95 px-2.5 py-1 text-xs font-semibold text-[#1D2820] shadow-2xs backdrop-blur-xs">
+            <span className="inline-flex items-center gap-1.5 rounded-md border border-[#DFDBD0] bg-[#FBF9F5]/95 px-2.5 py-1 text-[11.5px] font-semibold leading-none tracking-[0.01em] text-[#1D2820] shadow-2xs backdrop-blur-xs">
               <span className="h-1.5 w-1.5 rounded-full bg-[#205236]" aria-hidden="true" />
               {product.jenis}
             </span>
             {product.isiLengkap.length > 0 && (
-              <span className="rounded-md bg-[#1D2820]/75 px-2 py-0.5 text-[11px] font-medium text-[#FBF9F5] tabular-nums backdrop-blur-xs">
+              <span className="rounded-md bg-[#1D2820]/75 px-2 py-1 text-[11px] font-medium leading-none text-[#FBF9F5] tabular-nums backdrop-blur-xs">
                 {product.isiLengkap.length} komponen
               </span>
             )}
@@ -120,7 +121,7 @@ export const PackageCard: React.FC<{
           <div className="flex items-start justify-between gap-2">
             <h3
               onClick={() => onViewDetail(product)}
-              className="font-brand text-[19px] font-semibold leading-snug text-[#1D2820] transition-colors group-hover:text-[#205236] cursor-pointer"
+              className="font-brand text-[1.2rem] font-semibold leading-[1.28] tracking-[-0.02em] text-[#1D2820] transition-colors group-hover:text-[#205236] cursor-pointer"
             >
               {product.nama}
             </h3>
@@ -134,7 +135,7 @@ export const PackageCard: React.FC<{
             </button>
           </div>
 
-          <p className="mt-1.5 line-clamp-2 text-sm leading-relaxed text-[#525E54]">
+          <p className="mt-1.5 line-clamp-2 text-[13.5px] leading-[1.6] text-[#525E54]">
             {product.ringkasanIsi}
           </p>
 
@@ -144,10 +145,18 @@ export const PackageCard: React.FC<{
               <span className="font-semibold text-[#1D2820]">Komposisi: </span>
               {highlights.join(' · ')}
               {extraCount > 0 && (
-                <span className="ml-1 font-semibold text-[#205236]">
+                <span className="ml-1 font-semibold text-[#205236] tabular-nums">
                   +{extraCount} lainnya
                 </span>
               )}
+            </div>
+          )}
+
+          {addonGroupCount > 0 && (
+            <div className="mt-2.5">
+              <span className="inline-flex items-center gap-1 rounded-md border border-[#C6D9C3] bg-[#EBF3EA]/75 px-2 py-0.5 text-[11px] font-semibold text-[#205236] tabular-nums">
+                {addonGroupCount} grup pilihan add-on tersedia
+              </span>
             </div>
           )}
 
@@ -155,9 +164,9 @@ export const PackageCard: React.FC<{
           <div className="mt-auto pt-4">
             <div className="flex items-baseline justify-between gap-2 border-t border-[#E6E2D8] pt-3.5">
               <span className="text-xs font-medium text-[#525E54]">
-                Harga per porsi
+                Harga dasar / porsi
               </span>
-              <span className="text-lg font-bold text-[#205236] tabular-price">
+              <span className="text-[1.15rem] font-bold tracking-[-0.015em] text-[#205236] tabular-price">
                 {formatRupiah(product.hargaPerPorsi)}
               </span>
             </div>
@@ -521,10 +530,10 @@ export const Pagination: React.FC<{
   return (
     <nav
       aria-label={`Navigasi halaman ${itemLabel}`}
-      className="flex flex-col items-center justify-between gap-3 rounded-2xl border border-[#DFDBD0] bg-white px-5 py-3.5 shadow-2xs sm:flex-row"
+      className="flex flex-col items-stretch justify-between gap-3.5 rounded-2xl border border-[#DFDBD0] bg-white px-4 py-3.5 shadow-2xs sm:px-5 lg:flex-row lg:items-center"
     >
-      <div className="flex flex-wrap items-center gap-3 text-xs text-[#525E54]">
-        <p className="tabular-nums">
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between lg:justify-start lg:gap-4">
+        <p className="text-xs leading-relaxed text-[#525E54] tabular-nums">
           {startItem !== undefined &&
           endItem !== undefined &&
           totalItems !== undefined ? (
@@ -541,8 +550,8 @@ export const Pagination: React.FC<{
             </>
           ) : (
             <>
-              Halaman <strong className="text-[#1D2820]">{page}</strong> dari{' '}
-              <strong className="text-[#1D2820]">{safeTotalPages}</strong>
+              Halaman <strong className="font-semibold text-[#1D2820]">{page}</strong> dari{' '}
+              <strong className="font-semibold text-[#1D2820]">{safeTotalPages}</strong>
             </>
           )}
         </p>
@@ -551,25 +560,52 @@ export const Pagination: React.FC<{
           pageSizeOptions &&
           pageSizeOptions.length > 1 &&
           onPageSizeChange && (
-            <label className="inline-flex items-center gap-1.5 text-xs text-[#525E54]">
-              <span>• Tampilkan</span>
-              <select
-                aria-label={`Jumlah ${itemLabel} per halaman`}
-                value={pageSize}
-                onChange={(e) => onPageSizeChange(Number(e.target.value))}
-                className="h-8 rounded-lg border border-[#CFC9BC] bg-[#FBF9F5] px-2 text-xs font-semibold text-[#1D2820] tabular-nums focus:border-[#205236] focus:outline-none cursor-pointer"
-              >
-                {pageSizeOptions.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt} / hal
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-medium text-[#525E54]">Tampilkan:</span>
+              {pageSizeOptions.length <= 4 ? (
+                <div
+                  role="group"
+                  aria-label={`Pilihan jumlah ${itemLabel} per halaman`}
+                  className="inline-flex items-center rounded-xl border border-[#DFDBD0] bg-[#F4F2EC] p-0.5"
+                >
+                  {pageSizeOptions.map((opt) => {
+                    const active = pageSize === opt;
+                    return (
+                      <button
+                        key={opt}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => onPageSizeChange(opt)}
+                        className={`rounded-[9px] px-2.5 py-1.5 text-xs font-semibold tabular-nums transition-all cursor-pointer ${
+                          active
+                            ? 'bg-[#205236] text-white shadow-2xs'
+                            : 'text-[#525E54] hover:text-[#1D2820]'
+                        }`}
+                      >
+                        {opt} {itemLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <select
+                  aria-label={`Jumlah ${itemLabel} per halaman`}
+                  value={pageSize}
+                  onChange={(e) => onPageSizeChange(Number(e.target.value))}
+                  className="h-8 rounded-lg border border-[#CFC9BC] bg-[#FBF9F5] px-2.5 text-xs font-semibold text-[#1D2820] tabular-nums focus:border-[#205236] focus:outline-none cursor-pointer"
+                >
+                  {pageSizeOptions.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt} {itemLabel}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
           )}
       </div>
 
-      <div className="flex flex-wrap items-center justify-center gap-1.5">
+      <div className="flex flex-wrap items-center justify-center gap-1.5 sm:justify-end">
         <Button
           variant="outline"
           size="sm"

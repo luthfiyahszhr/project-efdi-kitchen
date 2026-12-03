@@ -37,7 +37,7 @@ export const LoginPage: React.FC = () => {
     setErrorMsg('');
 
     if (!identifier.trim() || !password) {
-      setErrorMsg('Email/username dan kata sandi wajib diisi.');
+      setErrorMsg('Alamat email dan kata sandi wajib diisi.');
       return;
     }
 
@@ -45,7 +45,7 @@ export const LoginPage: React.FC = () => {
     try {
       const res = await login(identifier, password);
       if (!res.ok || !res.user) {
-        setErrorMsg(res.error || 'Email/username atau kata sandi tidak sesuai.');
+        setErrorMsg(res.error || 'Alamat email atau kata sandi tidak sesuai.');
         return;
       }
 
@@ -149,11 +149,12 @@ export const LoginPage: React.FC = () => {
             <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>
               <Input
                 id="login-identifier"
-                label="Email atau Username"
-                type="text"
+                label="Alamat Email"
+                type="email"
+                maxLength={150}
                 required
-                autoComplete="username"
-                placeholder="nama@email.com atau username"
+                autoComplete="email"
+                placeholder="nama@email.com"
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
               />

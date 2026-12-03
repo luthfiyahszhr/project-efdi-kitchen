@@ -78,8 +78,8 @@ export const RegisterPage: React.FC = () => {
     if (namaLengkap.trim().length < 2 || namaLengkap.trim().length > 100) {
       nextErrors.namaLengkap = 'Nama lengkap harus 2–100 karakter.';
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      nextErrors.email = 'Masukkan alamat email yang valid.';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) || email.trim().length > 150) {
+      nextErrors.email = 'Masukkan alamat email yang valid (maksimal 150 karakter).';
     }
     if (password.length < 8) {
       nextErrors.password = 'Kata sandi minimal 8 karakter.';
@@ -159,8 +159,9 @@ export const RegisterPage: React.FC = () => {
 
             <Input
               id="reg-email"
-              label="Email"
+              label="Alamat Email"
               type="email"
+              maxLength={150}
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
