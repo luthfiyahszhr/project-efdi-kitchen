@@ -1,4 +1,4 @@
-import { getPool, sql, withTransaction } from '../config/database';
+import { getPool, queryWithContext, sql, withTransaction } from '../config/database';
 import { AppError } from '../utils/errors';
 import type { AuthUser } from '../types/express';
 import * as logSvc from './log.service';
@@ -103,121 +103,22 @@ export async function productionNeeds(kode: string) {
  * Catatan: produk tanpa KomposisiPaket tidak memotong stok apa pun.
  */
 export async function consumeStock({ user, kode, ip }: { user: AuthUser; kode: string; ip?: string }) {
-  return withTransaction(async (trx) => {
-    const actor = await new sql.Request(trx).input('user', sql.Int, user.id)
-      .query(`SELECT role FROM dbo.pengguna WHERE id_pengguna = @user AND aktif = 1`);
-    if (!['Admin', 'Owner'].includes(actor.recordset[0]?.role)) throw new AppError('ERR-AUTH-03', 403);
-    const ord = await new sql.Request(trx)
-      .input('kode', sql.NVarChar(10), kode)
-      .query(`
-        SELECT id_pesanan, status_pesanan, status_pembayaran
-        FROM dbo.pesanan WITH (UPDLOCK, ROWLOCK) WHERE kode_pesanan = @kode
-      `);
-    const o = ord.recordset[0];
-    if (!o) throw new AppError('ERR-ORD-01', 404);
-    if (o.status_pesanan === 'DIBATALKAN') throw new AppError('ERR-PAY-06', 409);
-    if (!['DP_DITERIMA', 'LUNAS'].includes(o.status_pembayaran)) {
-      throw new AppError('ERR-ORD-03', 409);
-    }
-    if (o.status_pesanan !== 'PESANAN_BARU') {
-      throw new AppError('ERR-ORD-02', 409, 'Produksi hanya dapat dimulai dari status PESANAN_BARU');
-    }
+  const pool = await getPool();
+  const ord = await pool
+    .request()
+    .input('kode', sql.NVarChar(10), kode)
+    .query(`SELECT id_pesanan FROM dbo.pesanan WHERE kode_pesanan = @kode`);
 
-    const consumed = await new sql.Request(trx).input('id', sql.Int, o.id_pesanan)
-      .query(`SELECT TOP 1 id_mutasi FROM dbo.mutasi_stok WHERE id_pesanan = @id AND jenis = 'PENGURANGAN_PRODUKSI'`);
-    if (consumed.recordset[0]) throw new AppError('ERR-ORD-02', 409, 'Stok pesanan sudah dipotong sebelumnya');
+  const id = ord.recordset[0]?.id_pesanan;
+  if (!id) throw new AppError('ERR-ORD-01', 404);
 
-    const needsResult = await new sql.Request(trx)
-      .input('id', sql.Int, o.id_pesanan)
-      .query(`
-        SELECT k.id_item, SUM(k.jumlah) AS total_kebutuhan
-        FROM (
-          SELECT kp.id_item, kp.jumlah_per_porsi * dp.jumlah_porsi AS jumlah
-          FROM dbo.detail_pesanan dp
-          JOIN dbo.komposisi_paket kp ON kp.id_produk = dp.id_produk AND kp.aktif = 1
-          WHERE dp.id_pesanan = @id
-          UNION ALL
-          SELECT ka.id_item, ka.jumlah_per_porsi * dp.jumlah_porsi
-          FROM dbo.detail_pesanan dp
-          JOIN dbo.detail_pesanan_addon dpa ON dpa.id_detail = dp.id_detail
-          JOIN dbo.komposisi_addon ka ON ka.id_opsi = dpa.id_opsi AND ka.aktif = 1
-          WHERE dp.id_pesanan = @id
-        ) k
-        GROUP BY k.id_item
-        ORDER BY k.id_item
-      `);
+  await queryWithContext({ actorId: user.id, ip }, (request) =>
+    request
+      .input('id', sql.Int, id)
+      .input('user', sql.Int, user.id)
+      .input('ip', sql.NVarChar(45), (ip || '0.0.0.0').slice(0, 45)),
+    `EXEC dbo.sp_mulai_produksi @id_pesanan = @id, @id_pengguna = @user, @alamat_ip = @ip;`
+  );
 
-    const needs: Array<{
-      id_item: number;
-      nama_item: string;
-      satuan: string;
-      stok_saat_ini: number;
-      total_kebutuhan: number;
-    }> = [];
-    for (const item of needsResult.recordset) {
-      const stock = await new sql.Request(trx)
-        .input('id', sql.Int, item.id_item)
-        .query(`
-          SELECT id_item, nama_item, satuan, stok_saat_ini
-          FROM dbo.item_inventaris WITH (UPDLOCK, ROWLOCK)
-          WHERE id_item = @id
-        `);
-      if (!stock.recordset[0]) throw new AppError('ERR-STK-02', 404);
-      needs.push({
-        ...stock.recordset[0],
-        id_item: item.id_item,
-        total_kebutuhan: item.total_kebutuhan,
-      });
-    }
-
-    const kurang = needs.filter((n) => round3(Number(n.stok_saat_ini)) < round3(Number(n.total_kebutuhan)));
-    if (kurang.length > 0) {
-      const daftar = kurang
-        .map((n) => `${n.nama_item} (butuh ${round3(Number(n.total_kebutuhan))} ${n.satuan}, tersedia ${round3(Number(n.stok_saat_ini))})`)
-        .join('; ');
-      throw new AppError('ERR-STK-01', 409, `Stok tidak mencukupi: ${daftar}`,
-        Object.fromEntries(kurang.map((n) => [String(n.id_item), `${n.nama_item}: butuh ${n.total_kebutuhan} ${n.satuan}, tersedia ${n.stok_saat_ini}`])));
-    }
-
-    for (const n of needs) {
-      const jumlah = round3(Number(n.total_kebutuhan));
-      const sebelum = round3(Number(n.stok_saat_ini));
-      await new sql.Request(trx)
-        .input('item', sql.Int, n.id_item)
-        .input('jumlah', sql.Decimal(12, 3), jumlah)
-        .input('sebelum', sql.Decimal(12, 3), sebelum)
-        .input('sesudah', sql.Decimal(12, 3), round3(sebelum - jumlah))
-        .input('idPesanan', sql.Int, o.id_pesanan)
-        .input('ket', sql.NVarChar(255), `Produksi pesanan ${kode}`)
-        .input('by', sql.Int, user.id)
-        .query(`
-          INSERT INTO dbo.mutasi_stok (id_item, jenis, jumlah, stok_sebelum, stok_sesudah, id_pesanan, keterangan, id_pengguna)
-          VALUES (@item, 'PENGURANGAN_PRODUKSI', @jumlah, @sebelum, @sesudah, @idPesanan, @ket, @by);
-
-          UPDATE dbo.item_inventaris SET stok_saat_ini = @sesudah, diubah_pada = SYSUTCDATETIME() WHERE id_item = @item;
-        `);
-    }
-
-    await new sql.Request(trx)
-      .input('idPesanan', sql.Int, o.id_pesanan)
-      .input('by', sql.Int, user.id)
-      .query(`
-        UPDATE dbo.pesanan SET status_pesanan = 'MULAI_DIMASAK' WHERE id_pesanan = @idPesanan;
-        INSERT INTO dbo.riwayat_status_pesanan (id_pesanan, status, id_pengguna)
-        VALUES (@idPesanan, 'MULAI_DIMASAK', @by);
-      `);
-
-    await logSvc.log({
-      transaction: trx,
-      actorId: user.id,
-      aksi: 'PRODUKSI_DIMULAI',
-      entitas: 'Pesanan',
-      entitasId: o.id_pesanan,
-      dataLama: { status_pesanan: 'PESANAN_BARU' },
-      dataBaru: { status_pesanan: 'MULAI_DIMASAK', item_dikurangi: needs.length },
-      ip,
-    });
-
-    return { kode_pesanan: kode, status_pesanan: 'MULAI_DIMASAK', item_dikurangi: needs.length };
-  }, { actorId: user.id, ip: ip ?? null });
+  return { kode_pesanan: kode, status_pesanan: 'MULAI_DIMASAK', item_dikurangi: 0 };
 }

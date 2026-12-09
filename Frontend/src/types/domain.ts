@@ -60,6 +60,7 @@ export interface UserAccount {
   namaLengkap: string;
   username?: string;
   email: string;
+  noKontak?: string;
   password?: string;
   role: Role;
   aktif: boolean;
@@ -237,4 +238,26 @@ export interface ToastItem {
   type: 'success' | 'warning' | 'error' | 'info';
   title: string;
   message?: string;
+}
+
+export interface AuditLogFilterPayload {
+  aksi: string | null;
+  entitas: string | null;
+  dari: string | null;
+  sampai: string | null;
+  max_baris: number;
+}
+
+export interface AuditLogItem {
+  id_log: number;
+  waktu: string;
+  id_pengguna: number | null;
+  nama_pengguna: string | null;
+  role_pengguna: Role | null;
+  aksi: string;
+  entitas: string;
+  id_entitas: string | null;
+  data_lama: string | null;
+  data_baru: string | null;
+  alamat_ip: string | null;
 }

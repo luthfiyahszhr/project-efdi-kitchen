@@ -28,7 +28,7 @@ import type {
   ToastItem,
   UserAccount,
 } from '../types/domain';
-import { ApiError, mutateApi, postApi, resolveMediaUrl, TsdEndpoints } from '../services/api';
+import { ApiError, clearCsrfToken, mutateApi, postApi, resolveMediaUrl, TsdEndpoints } from '../services/api';
 
 const DEFAULT_OPERATIONAL_SETTINGS: OperationalSettings = {
   mode: 'Otomatis',
@@ -172,11 +172,20 @@ interface AppContextValue {
     identifier: string,
     password: string
   ) => Promise<{ ok: boolean; error?: string; user?: UserAccount }>;
+  requestRegisterOtp: (
+    email: string
+  ) => Promise<{
+    ok: boolean;
+    error?: string;
+    expiresInSeconds?: number;
+    cooldownSeconds?: number;
+  }>;
   registerCustomer: (data: {
     namaLengkap: string;
     email: string;
+    noKontak: string;
     password: string;
-    captchaToken: string;
+    otpCode: string;
   }) => Promise<{ ok: boolean; error?: string; user?: UserAccount }>;
   logout: (reason?: string) => void;
   simulateSessionExpired: () => void;
@@ -480,13 +489,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const logout = useCallback(
     (reason?: string) => {
-      void postApi(TsdEndpoints.auth.logout).catch((error: unknown) => {
-        pushToast({
-          type: 'error',
-          title: 'Gagal mengakhiri sesi',
-          message: error instanceof Error ? error.message : 'Silakan coba lagi.',
+      void postApi(TsdEndpoints.auth.logout)
+        .catch((error: unknown) => {
+          pushToast({
+            type: 'error',
+            title: 'Gagal mengakhiri sesi',
+            message: error instanceof Error ? error.message : 'Silakan coba lagi.',
+          });
+        })
+        .finally(() => {
+          clearCsrfToken();
         });
-      });
       setCurrentUser(null);
       setUsers([]);
       setOrders([]);
@@ -562,15 +575,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     [failedLoginAttempts, refreshBootstrap]
   );
 
+  const requestRegisterOtp = useCallback(async (email: string) => {
+    try {
+      const result = await postApi<{
+        sent: boolean;
+        email: string;
+        expires_in_seconds: number;
+        cooldown_seconds: number;
+      }>(TsdEndpoints.auth.requestRegisterOtp, {
+        email: email.trim().toLowerCase(),
+      });
+      return {
+        ok: true,
+        expiresInSeconds: result.expires_in_seconds,
+        cooldownSeconds: result.cooldown_seconds,
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        error: error instanceof Error ? error.message : 'Gagal mengirim kode OTP ke Gmail.',
+      };
+    }
+  }, []);
+
   const registerCustomer = useCallback(
-    async (data: { namaLengkap: string; email: string; password: string; captchaToken: string }) => {
+    async (data: {
+      namaLengkap: string;
+      email: string;
+      noKontak: string;
+      password: string;
+      otpCode: string;
+    }) => {
       try {
         await postApi(TsdEndpoints.auth.register, {
           nama_lengkap: data.namaLengkap.trim(),
-          email: data.email.trim(),
+          email: data.email.trim().toLowerCase(),
+          no_kontak: data.noKontak.trim(),
           password: data.password,
           konfirmasi_password: data.password,
-          captcha_token: data.captchaToken,
+          otp_code: data.otpCode.trim(),
           asal: orderDraft ? 'PESAN' : 'KATALOG',
         });
         const result = await refreshBootstrap();
@@ -1789,6 +1832,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       orderDraft,
       setOrderDraft,
       login,
+      requestRegisterOtp,
       registerCustomer,
       logout,
       simulateSessionExpired,
@@ -1840,6 +1884,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       isAccountLocked,
       orderDraft,
       login,
+      requestRegisterOtp,
       registerCustomer,
       logout,
       simulateSessionExpired,

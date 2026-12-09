@@ -25,6 +25,7 @@ app.use(helmet());
 app.use(cors({
   origin: env.corsOrigins,
   credentials: true,
+  exposedHeaders: ['X-CSRF-Token'],
 }));
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true }));

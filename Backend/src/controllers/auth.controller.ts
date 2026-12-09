@@ -1,10 +1,10 @@
 import type { Request, RequestHandler } from 'express';
 import bcrypt from 'bcryptjs';
-import { env } from '../config/env';
 import { getPool, sql, withTransaction } from '../config/database';
 import { ok } from '../utils/response';
 import { AppError } from '../utils/errors';
 import { createSession, destroySession, setSessionCookie, clearSessionCookie } from '../services/session.service';
+import { incrementOtpAttempt, requestEmailOtp, verifyAndConsumeOtp } from '../services/otp.service';
 import * as logSvc from '../services/log.service';
 
 interface UserRow {
@@ -25,71 +25,51 @@ async function establishSession(req: Request, res: Parameters<RequestHandler>[1]
   return session.csrfToken;
 }
 
-async function verifyGoogleRecaptcha(token: string): Promise<void> {
-  if (!env.googleRecaptchaSecret) {
-    throw new AppError('ERR-SYS-01', 503, 'Google reCAPTCHA belum dikonfigurasi di backend');
-  }
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 5000);
-  let response: Response;
+export const requestRegisterOtp: RequestHandler = async (req, res, next) => {
   try {
-    response = await fetch('https://www.google.com/recaptcha/api/siteverify', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ secret: env.googleRecaptchaSecret, response: token }),
-      signal: controller.signal,
+    const normalizedEmail = String(req.body.email).trim().toLowerCase();
+    const pool = await getPool();
+    const exists = await pool.request()
+      .input('email', sql.NVarChar(150), normalizedEmail)
+      .query('SELECT TOP 1 id_pengguna FROM dbo.pengguna WHERE LOWER(email) = @email');
+    if (exists.recordset[0]) {
+      throw new AppError('ERR-AUTH-05', 409, 'Email sudah digunakan. Silakan login atau gunakan email lain.');
+    }
+
+    const meta = await requestEmailOtp(normalizedEmail, 'REGISTER');
+    res.setHeader('Cache-Control', 'no-store');
+    return ok(res, {
+      sent: true,
+      email: normalizedEmail,
+      expires_in_seconds: meta.expiresInSeconds,
+      cooldown_seconds: meta.cooldownSeconds,
     });
   } catch (error) {
-    console.error('[reCAPTCHA] Verification request failed:', error);
-    throw new AppError('ERR-SYS-01', 503, 'Layanan verifikasi CAPTCHA tidak tersedia');
-  } finally {
-    clearTimeout(timeout);
+    next(error);
   }
-
-  if (!response.ok) {
-    throw new AppError('ERR-SYS-01', 503, 'Layanan verifikasi CAPTCHA tidak tersedia');
-  }
-
-  const result = await response.json() as {
-    success?: boolean;
-    'error-codes'?: string[];
-    hostname?: string;
-  };
-  if (!result.success) {
-    const codes = result['error-codes'] ?? [];
-    console.error('[reCAPTCHA] siteverify ditolak Google:', {
-      codes,
-      secretPrefix: `${env.googleRecaptchaSecret.slice(0, 12)}...`,
-    });
-    const detail = codes.length > 0 ? ` (${codes.join(', ')})` : '';
-    throw new AppError(
-      'ERR-VAL-08',
-      422,
-      `Verifikasi CAPTCHA gagal${detail}. Silakan coba lagi.`,
-    );
-  }
-}
+};
 
 export const register: RequestHandler = async (req, res, next) => {
   try {
     const {
       nama_lengkap,
       email,
+      no_kontak,
       password,
       konfirmasi_password,
-      captcha_token,
+      otp_code,
       asal = 'KATALOG',
     } = req.body;
 
     if (password !== konfirmasi_password) {
       throw new AppError('ERR-AUTH-06', 422, 'Konfirmasi password tidak cocok.');
     }
-    await verifyGoogleRecaptcha(captcha_token);
 
     const passwordHash = await bcrypt.hash(password, 12);
     const normalizedEmail = String(email).trim().toLowerCase();
-    const user = await withTransaction(async (trx) => {
+    const normalizedPhone = String(no_kontak).trim();
+
+    const regResult = await withTransaction(async (trx) => {
       const exists = await new sql.Request(trx)
         .input('email', sql.NVarChar(150), normalizedEmail)
         .query('SELECT TOP 1 id_pengguna FROM dbo.pengguna WHERE LOWER(email) = @email');
@@ -97,21 +77,42 @@ export const register: RequestHandler = async (req, res, next) => {
         throw new AppError('ERR-AUTH-05', 409, 'Email sudah digunakan. Silakan login atau gunakan email lain.');
       }
 
+      const otpCheck = await verifyAndConsumeOtp(trx, normalizedEmail, 'REGISTER', String(otp_code));
+      if ('otpId' in otpCheck) {
+        return {
+          user: null as null,
+          failedOtp: { otpId: otpCheck.otpId, remaining: otpCheck.remaining },
+        };
+      }
+
       const inserted = await new sql.Request(trx)
         .input('nama', sql.NVarChar(100), nama_lengkap.trim())
         .input('email', sql.NVarChar(150), normalizedEmail)
+        .input('noKontak', sql.NVarChar(20), normalizedPhone)
         .input('passwordHash', sql.NVarChar(255), passwordHash)
         .query(`
           DECLARE @created TABLE (id_pengguna INT, role NVARCHAR(20));
-          INSERT INTO dbo.pengguna (nama_lengkap, email, password_hash, role)
+          INSERT INTO dbo.pengguna (nama_lengkap, email, no_kontak, password_hash, role)
           OUTPUT INSERTED.id_pengguna, INSERTED.role INTO @created
-          VALUES (@nama, @email, @passwordHash, 'Customer');
+          VALUES (@nama, @email, @noKontak, @passwordHash, 'Customer');
           SELECT * FROM @created;
         `);
-      const created = inserted.recordset[0];
-      return created as { id_pengguna: number; role: 'Customer' };
+      const created = inserted.recordset[0] as { id_pengguna: number; role: 'Customer' };
+      return { user: created, failedOtp: null as null };
     }, { actorId: null, ip: req.ip });
 
+    if (regResult.failedOtp) {
+      await incrementOtpAttempt(regResult.failedOtp.otpId);
+      throw new AppError(
+        'ERR-VAL-06',
+        422,
+        regResult.failedOtp.remaining > 0
+          ? `Kode OTP tidak sesuai. Sisa percobaan: ${regResult.failedOtp.remaining} kali.`
+          : 'Terlalu banyak percobaan OTP salah. Silakan minta kode OTP baru.'
+      );
+    }
+
+    const user = regResult.user!;
     await establishSession(req, res, user.id_pengguna);
     res.setHeader('Cache-Control', 'no-store');
     return ok(res, {
@@ -236,7 +237,7 @@ export const me: RequestHandler = async (req, res, next) => {
     const result = await pool.request()
       .input('id', sql.Int, req.user!.id)
       .query(`
-        SELECT id_pengguna, nama_lengkap, email, role, aktif
+        SELECT id_pengguna, nama_lengkap, email, no_kontak, role, aktif
         FROM dbo.pengguna
         WHERE id_pengguna = @id AND aktif = 1
       `);
@@ -246,6 +247,7 @@ export const me: RequestHandler = async (req, res, next) => {
       id_pengguna: user.id_pengguna,
       nama_lengkap: user.nama_lengkap,
       email: user.email,
+      no_kontak: user.no_kontak ?? '',
       role: user.role,
       aktif: user.aktif,
     });

@@ -9,6 +9,10 @@ const API_ORIGIN = API_BASE.replace(/\/api$/, '');
 let csrfToken: string | null = null;
 let csrfRequest: Promise<void> | null = null;
 
+export function clearCsrfToken(): void {
+  csrfToken = null;
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code?: string;
@@ -95,7 +99,20 @@ async function requestApi<TResponse>(
 
     const csrfRejected = response.status === 403
       && payload.error?.message === 'Token CSRF tidak valid';
-    if (csrfRejected && attempt === 0) {
+    const sessionMissingOnPublicRoute =
+      response.status === 401
+      && payload.error?.code === 'ERR-AUTH-04'
+      && (
+        path === TsdEndpoints.auth.login
+        || path === TsdEndpoints.auth.requestRegisterOtp
+        || path === TsdEndpoints.auth.register
+        || path === TsdEndpoints.katalog.cari
+        || path === TsdEndpoints.operasional.status
+        || path === TsdEndpoints.pesanan.status
+        || path === TsdEndpoints.pesanan.unduhNota
+      );
+
+    if ((csrfRejected || sessionMissingOnPublicRoute) && attempt === 0) {
       csrfToken = null;
       continue;
     }
@@ -108,6 +125,9 @@ async function requestApi<TResponse>(
         payload.error?.code,
         payload.error?.fields
       );
+    }
+    if (path === TsdEndpoints.auth.logout) {
+      csrfToken = null;
     }
     return payload.data;
   }
@@ -134,6 +154,7 @@ export const TsdEndpoints = {
   auth: {
     me: '/auth/me',
     login: '/auth/login',
+    requestRegisterOtp: '/auth/register/request-otp',
     register: '/auth/register',
     logout: '/auth/logout',
   },
@@ -181,6 +202,7 @@ export const TsdEndpoints = {
     detailOperasional: '/admin/operasional/detail',
     simpanOperasional: '/admin/operasional',
     rekapLaporan: '/admin/laporan/rekap',
+    auditLog: '/admin/audit-log',
     cariCustomer: '/admin/customer/cari',
     resetPasswordCustomer: (idPengguna: number) =>
       `/admin/customer/${idPengguna}/reset-password`,

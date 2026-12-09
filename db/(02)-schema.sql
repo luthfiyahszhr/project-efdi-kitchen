@@ -31,6 +31,7 @@ CREATE TABLE dbo.pengguna (
     id_pengguna     INT IDENTITY(1,1)  NOT NULL,
     nama_lengkap    NVARCHAR(100)      NOT NULL,
     email           NVARCHAR(150)      NOT NULL,
+    no_kontak       NVARCHAR(20)       NULL,
     password_hash   NVARCHAR(255)      NOT NULL,
     role            NVARCHAR(20)       NOT NULL,
     aktif           BIT                NOT NULL CONSTRAINT DF_pengguna_aktif DEFAULT 1,
@@ -46,6 +47,9 @@ CREATE TABLE dbo.pengguna (
     CONSTRAINT CK_pengguna_gagal CHECK (jumlah_gagal >= 0)
 );
 END;
+GO
+IF COL_LENGTH(N'dbo.pengguna', N'no_kontak') IS NULL
+    ALTER TABLE dbo.pengguna ADD no_kontak NVARCHAR(20) NULL;
 GO
 IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_pengguna_username' AND object_id = OBJECT_ID(N'dbo.pengguna'))
     DROP INDEX UX_pengguna_username ON dbo.pengguna;
@@ -372,6 +376,26 @@ CREATE TABLE dbo.ApiSession (
     CONSTRAINT PK_ApiSession PRIMARY KEY CLUSTERED (session_id_hash),
     CONSTRAINT FK_ApiSession_pengguna FOREIGN KEY (id_pengguna) REFERENCES dbo.pengguna(id_pengguna) ON DELETE NO ACTION
 );
+END;
+GO
+
+-- 1.15 email_otp (verifikasi OTP email untuk registrasi Gmail & reset password)
+IF OBJECT_ID(N'dbo.email_otp', N'U') IS NULL
+BEGIN
+CREATE TABLE dbo.email_otp (
+    id_otp           INT IDENTITY(1,1) NOT NULL,
+    email            NVARCHAR(150)     NOT NULL,
+    tujuan           NVARCHAR(30)      NOT NULL,
+    otp_hash         VARBINARY(32)     NOT NULL,
+    jumlah_coba      INT               NOT NULL CONSTRAINT DF_email_otp_coba DEFAULT 0,
+    kedaluwarsa_pada DATETIME2(0)      NOT NULL,
+    dipakai_pada     DATETIME2(0)      NULL,
+    dibuat_pada      DATETIME2(0)      NOT NULL CONSTRAINT DF_email_otp_dibuat DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT PK_email_otp PRIMARY KEY CLUSTERED (id_otp),
+    CONSTRAINT CK_email_otp_tujuan CHECK (tujuan IN ('REGISTER', 'RESET_PASSWORD')),
+    CONSTRAINT CK_email_otp_coba CHECK (jumlah_coba >= 0)
+);
+CREATE INDEX IX_email_otp_lookup ON dbo.email_otp (email, tujuan, dibuat_pada DESC);
 END;
 GO
 
