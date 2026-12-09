@@ -4,10 +4,7 @@ import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import {
   ArrowDown,
-  ChefHat,
-  Clock,
   Filter,
-  Receipt,
   RotateCcw,
   Search,
   X,
@@ -55,7 +52,6 @@ export const CatalogPage: React.FC = () => {
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
 
   const catalogSectionRef = useRef<HTMLElement | null>(null);
-  const ledgerRef = useRef<HTMLDivElement | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
 
   const activeProducts = useMemo(
@@ -130,29 +126,6 @@ export const CatalogPage: React.FC = () => {
     if (prefersReducedMotion) return;
 
     const ctx = gsap.context(() => {
-      if (ledgerRef.current) {
-        const ledgerItems =
-          ledgerRef.current.querySelectorAll<HTMLElement>('[data-ledger-item]');
-        if (ledgerItems.length > 0) {
-          gsap.fromTo(
-            ledgerItems,
-            { y: 22, opacity: 0 },
-            {
-              y: 0,
-              opacity: 1,
-              duration: 0.6,
-              stagger: 0.09,
-              ease: 'power3.out',
-              scrollTrigger: {
-                trigger: ledgerRef.current,
-                start: 'top 88%',
-                toggleActions: 'play none none none',
-              },
-            }
-          );
-        }
-      }
-
       if (gridRef.current) {
         const cards =
           gridRef.current.querySelectorAll<HTMLElement>('[data-catalog-card]');
@@ -266,9 +239,8 @@ export const CatalogPage: React.FC = () => {
             />
 
             <p className="max-w-xl text-[15px] leading-relaxed text-[#525E54]">
-              Efdi Kitchen menyiapkan nasi box, tumpeng, prasmanan, dan snack box
-              dengan komposisi lauk yang jelas, jadwal pengambilan terukur dalam
-              WIB, serta nota digital otomatis untuk memantau tahapan dapur.
+              Sedia Nasi box, tumpeng, dan prasmanan. Terdapat detail menu, jadwal pasti, proses terpantau, 
+              dan yang terpenting masakan dimasak segar sesuai jadwal.
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -288,29 +260,21 @@ export const CatalogPage: React.FC = () => {
             </div>
 
             {/* Editorial Specification Ledger */}
-            <dl className="grid grid-cols-3 divide-x divide-[#DFDBD0] rounded-xl border border-[#DFDBD0] bg-white/90 py-3.5 max-w-lg">
-              <div className="px-3.5 first:pl-4">
+            <dl className="grid max-w-sm grid-cols-2 divide-x divide-[#DFDBD0] rounded-xl border border-[#DFDBD0] bg-white/90 py-3.5">
+              <div className="px-4">
                 <dt className="text-[11px] font-medium text-[#525E54]">
                   Batas Pemesanan
                 </dt>
                 <dd className="mt-0.5 text-sm font-bold text-[#1D2820]">
-                  Min. H+1 WIB
+                  Minimal H-1
                 </dd>
               </div>
-              <div className="px-3.5">
+              <div className="px-4">
                 <dt className="text-[11px] font-medium text-[#525E54]">
                   Ketentuan DP
                 </dt>
                 <dd className="mt-0.5 text-sm font-bold text-[#1D2820] tabular-nums">
                   Minimum {persenDp}%
-                </dd>
-              </div>
-              <div className="px-3.5">
-                <dt className="text-[11px] font-medium text-[#525E54]">
-                  Katalog Aktif
-                </dt>
-                <dd className="mt-0.5 text-sm font-bold text-[#205236] tabular-nums">
-                  {activeProducts.length} Menu
                 </dd>
               </div>
             </dl>
@@ -338,83 +302,9 @@ export const CatalogPage: React.FC = () => {
         </div>
       </section>
 
-      {/* Operational Status Banner & Service Standards Ledger */}
-      <section className="mx-auto max-w-6xl px-4 pt-8 sm:px-6 space-y-5">
+      {/* Operational Status Banner */}
+      <section className="mx-auto max-w-6xl px-4 pt-8 sm:px-6">
         <StoreStatusBanner status={effectiveStoreStatus} />
-
-        <div
-          ref={ledgerRef}
-          className="grid grid-cols-1 divide-y divide-[#DFDBD0] rounded-2xl border border-[#DFDBD0] bg-[#F4F2EC]/80 sm:grid-cols-3 sm:divide-x sm:divide-y-0"
-        >
-          <div
-            data-ledger-item
-            className="flex items-start gap-3.5 p-4 sm:p-5"
-          >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#D4DFD2] bg-[#EBF3EA] text-[#205236]">
-              <ChefHat className="h-4.5 w-4.5" aria-hidden="true" />
-            </span>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-[11px] font-semibold text-[#205236]">
-                  01
-                </span>
-                <h2 className="text-sm font-bold text-[#1D2820]">
-                  Dimasak Segar Sesuai Jadwal
-                </h2>
-              </div>
-              <p className="mt-1 text-xs leading-relaxed text-[#525E54]">
-                Pesanan diproses setelah pembayaran diverifikasi agar bahan baku
-                dan kemasan disiapkan tepat waktu.
-              </p>
-            </div>
-          </div>
-
-          <div
-            data-ledger-item
-            className="flex items-start gap-3.5 p-4 sm:p-5"
-          >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#D4DFD2] bg-[#EBF3EA] text-[#205236]">
-              <Clock className="h-4.5 w-4.5" aria-hidden="true" />
-            </span>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-[11px] font-semibold text-[#205236]">
-                  02
-                </span>
-                <h2 className="text-sm font-bold text-[#1D2820]">
-                  Jadwal Pengambilan Jelas (WIB)
-                </h2>
-              </div>
-              <p className="mt-1 text-xs leading-relaxed text-[#525E54]">
-                Tanggal dan jam acara tercatat presisi untuk memastikan hidangan
-                siap diambil sesuai waktu acara.
-              </p>
-            </div>
-          </div>
-
-          <div
-            data-ledger-item
-            className="flex items-start gap-3.5 p-4 sm:p-5"
-          >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#D4DFD2] bg-[#EBF3EA] text-[#205236]">
-              <Receipt className="h-4.5 w-4.5" aria-hidden="true" />
-            </span>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-[11px] font-semibold text-[#205236]">
-                  03
-                </span>
-                <h2 className="text-sm font-bold text-[#1D2820]">
-                  Nota Digital &amp; Pantau Tahapan
-                </h2>
-              </div>
-              <p className="mt-1 text-xs leading-relaxed text-[#525E54]">
-                Nota digital terbit otomatis disertai kode pesanan untuk memantau
-                status dapur hingga Siap Diambil.
-              </p>
-            </div>
-          </div>
-        </div>
       </section>
 
       {/* Catalog Section */}

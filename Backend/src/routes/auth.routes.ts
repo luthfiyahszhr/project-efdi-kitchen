@@ -9,6 +9,7 @@ import { emptyBodySchema } from '../validators/tsd.validator';
 const router = Router();
 
 router.post('/me', authenticate, validateBody(emptyBodySchema), ctrl.me);
+router.post('/register/request-otp', authRateLimit, v.requestRegisterOtp, ctrl.requestRegisterOtp);
 router.post('/register', authRateLimit, v.register, ctrl.register);
 router.post('/login', authRateLimit, v.login, ctrl.login);
 router.post('/logout', authenticate, validateBody(emptyBodySchema), ctrl.logout);

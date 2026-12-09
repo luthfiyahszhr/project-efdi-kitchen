@@ -13,6 +13,7 @@ import {
   Menu,
   Package,
   Settings,
+  ShieldCheck,
   Users,
   X,
 } from 'lucide-react';
@@ -49,7 +50,10 @@ export const AdminLayout: React.FC<{
     { to: '/admin/pengaturan', label: 'Pengaturan Operasional', icon: Settings },
     { to: '/admin/customer', label: 'Akun Customer', icon: Users },
     ...(isOwner
-      ? [{ to: '/admin/laporan', label: 'Rekap Laporan', icon: BarChart3 }]
+      ? [
+          { to: '/admin/laporan', label: 'Rekap Laporan', icon: BarChart3 },
+          { to: '/admin/audit-log', label: 'Audit Log', icon: ShieldCheck },
+        ]
       : []),
   ];
 

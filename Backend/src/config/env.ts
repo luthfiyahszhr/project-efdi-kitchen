@@ -22,7 +22,14 @@ export const env = {
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean),
-  googleRecaptchaSecret: process.env.GOOGLE_RECAPTCHA_SECRET || '',
+  smtp: {
+    host: process.env.SMTP_HOST || 'smtp.gmail.com',
+    port: parseInt(process.env.SMTP_PORT || '465', 10),
+    secure: process.env.SMTP_SECURE !== 'false',
+    user: process.env.SMTP_USER || '',
+    pass: process.env.SMTP_PASS || '',
+    from: process.env.SMTP_FROM || '',
+  },
   db: {
     host: required('DB_HOST'),
     port: parseInt(process.env.DB_PORT || '1433', 10),

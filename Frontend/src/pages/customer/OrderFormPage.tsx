@@ -82,12 +82,20 @@ export const OrderFormPage: React.FC = () => {
   const [kanalState, setKanalState] = useState<OrderChannel>(initialChannel);
   const kanal: OrderChannel = isStaff ? kanalState : 'Online';
   const setKanal = setKanalState;
+  const isCustomerOnline =
+    currentUser?.role === 'Customer' && kanal === 'Online';
+  const isPhoneLocked = isCustomerOnline && Boolean(currentUser?.noKontak);
+
   const [namaPelanggan, setNamaPelanggan] = useState(() =>
     initialChannel === 'Online' && currentUser?.role === 'Customer'
       ? currentUser.namaLengkap
       : ''
   );
-  const [noKontak, setNoKontak] = useState('');
+  const [noKontak, setNoKontak] = useState(() =>
+    initialChannel === 'Online' && currentUser?.role === 'Customer'
+      ? currentUser.noKontak ?? ''
+      : ''
+  );
   const [tanggalAcara, setTanggalAcara] = useState(() =>
     initialChannel === 'Datang Langsung' ? todayWib : tomorrowWib
   );
@@ -432,7 +440,9 @@ export const OrderFormPage: React.FC = () => {
               <p className="mt-0.5 text-xs text-[#525E54]">
                 {kanal === 'Datang Langsung'
                   ? 'Isi nama dan nomor kontak pelanggan sebenarnya.'
-                  : 'Digunakan untuk pencatatan nota dan konfirmasi pesanan.'}
+                  : isCustomerOnline
+                    ? 'Nama pemesan dan nomor kontak diisi otomatis dari data akun terdaftar Anda.'
+                    : 'Digunakan untuk pencatatan nota dan konfirmasi pesanan.'}
               </p>
 
               <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -440,19 +450,32 @@ export const OrderFormPage: React.FC = () => {
                   id="order-nama"
                   label="Nama Pemesan"
                   required
+                  readOnly={isCustomerOnline}
                   value={namaPelanggan}
-                  onChange={(e) => setNamaPelanggan(e.target.value)}
+                  onChange={(e) => {
+                    if (!isCustomerOnline) setNamaPelanggan(e.target.value);
+                  }}
                   placeholder="Nama lengkap pemesan"
+                  helper={isCustomerOnline ? 'Otomatis dari akun terdaftar' : undefined}
+                  className={isCustomerOnline ? 'bg-[#F4F2EC] text-[#525E54] cursor-default' : ''}
                   error={errors.namaPelanggan}
                 />
                 <Input
                   id="order-kontak"
                   label="Nomor Kontak (WhatsApp/HP)"
                   required
+                  readOnly={isPhoneLocked}
                   value={noKontak}
-                  onChange={(e) => setNoKontak(e.target.value)}
+                  onChange={(e) => {
+                    if (!isPhoneLocked) setNoKontak(e.target.value);
+                  }}
                   placeholder="Contoh: 081234567890 atau +62812..."
-                  helper="10–15 digit, diawali 08 atau +62"
+                  helper={
+                    isPhoneLocked
+                      ? 'Otomatis dari akun terdaftar'
+                      : '10–15 digit, diawali 08 atau +62'
+                  }
+                  className={isPhoneLocked ? 'bg-[#F4F2EC] text-[#525E54] cursor-default' : ''}
                   error={errors.noKontak}
                 />
               </div>

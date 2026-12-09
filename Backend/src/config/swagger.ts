@@ -222,13 +222,19 @@ const options: swaggerJsdoc.OAS3Options = {
       '/api/auth/logout': {
         post: operation('Auth', 'Logout', {}),
       },
+      '/api/auth/register/request-otp': {
+        post: operation('Auth', 'Kirim kode OTP verifikasi ke Gmail', {
+          email: 'sari@gmail.com',
+        }),
+      },
       '/api/auth/register': {
-        post: operation('Auth', 'Registrasi Customer', {
+        post: operation('Auth', 'Registrasi Customer dengan OTP Gmail', {
           nama_lengkap: 'Sari',
-          email: 'sari@example.test',
+          email: 'sari@gmail.com',
+          no_kontak: '081234567890',
           password: 'ContohSandi123',
           konfirmasi_password: 'ContohSandi123',
-          captcha_token: 'token-dari-google-recaptcha',
+          otp_code: '123456',
           asal: 'KATALOG',
         }, 201),
       },

@@ -48,7 +48,7 @@ export const bootstrap: RequestHandler = async (req, res, next) => {
     const userResult = await pool.request()
       .input('id', sql.Int, user.id)
       .query(`
-        SELECT id_pengguna, nama_lengkap, email, role, aktif
+        SELECT id_pengguna, nama_lengkap, email, no_kontak, role, aktif
         FROM dbo.pengguna WHERE id_pengguna = @id AND aktif = 1
       `);
     const currentUser = userResult.recordset[0];
@@ -268,7 +268,7 @@ export const bootstrap: RequestHandler = async (req, res, next) => {
 
     const usersResult = isStaff
       ? await pool.request().query(`
-          SELECT id_pengguna, nama_lengkap, email, role, aktif
+          SELECT id_pengguna, nama_lengkap, email, no_kontak, role, aktif
           FROM dbo.pengguna ORDER BY nama_lengkap, id_pengguna
         `)
       : { recordset: [] };
@@ -277,6 +277,7 @@ export const bootstrap: RequestHandler = async (req, res, next) => {
       idKode: `USR-${String(row.id_pengguna).padStart(4, '0')}`,
       namaLengkap: row.nama_lengkap,
       email: row.email,
+      noKontak: row.no_kontak ?? '',
       role: row.role,
       aktif: Boolean(row.aktif),
     }));
@@ -314,6 +315,7 @@ export const bootstrap: RequestHandler = async (req, res, next) => {
         idKode: `USR-${String(currentUser.id_pengguna).padStart(4, '0')}`,
         namaLengkap: currentUser.nama_lengkap,
         email: currentUser.email,
+        noKontak: currentUser.no_kontak ?? '',
         role: currentUser.role,
         aktif: Boolean(currentUser.aktif),
       },

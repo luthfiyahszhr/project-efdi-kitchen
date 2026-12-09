@@ -99,6 +99,11 @@ const AdminReportsPage = lazy(() =>
     default: m.AdminReportsPage,
   }))
 );
+const AdminAuditLogPage = lazy(() =>
+  import('./pages/admin/AdminAuditLogPage').then((m) => ({
+    default: m.AdminAuditLogPage,
+  }))
+);
 
 const PageLoader: React.FC = () => (
   <div
@@ -298,6 +303,14 @@ const AppRoutes: React.FC = () => (
         element={
           <RequireAuth allowedRoles={['Owner']}>
             <AdminReportsPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/admin/audit-log"
+        element={
+          <RequireAuth allowedRoles={['Owner']}>
+            <AdminAuditLogPage />
           </RequireAuth>
         }
       />
