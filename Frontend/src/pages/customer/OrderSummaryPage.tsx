@@ -16,7 +16,7 @@ import {
   PaymentStatusBadge,
 } from '../../components/ui/Badges';
 import { EmptyState } from '../../components/ui/Feedback';
-import { Button } from '../../components/ui/FormControls';
+import { BackButton, Button } from '../../components/ui/FormControls';
 import { NotaModal } from '../../components/ui/NotaDocument';
 import { useApp } from '../../context/AppContext';
 import {
@@ -94,6 +94,7 @@ export const OrderSummaryPage: React.FC = () => {
   return (
     <CustomerLayout>
       <div className="animate-fade-up mx-auto max-w-4xl px-4 py-8 sm:px-6 space-y-6">
+        <BackButton fallbackTo="/cek-pesanan" />
         {/* Confirmation Banner */}
         <div className="rounded-2xl border border-[#C6D9C3] bg-[#EBF3EA] p-6">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">

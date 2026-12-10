@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   BarChart3,
   Boxes,
@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { BackButton } from '../ui/FormControls';
 
 export const AdminLayout: React.FC<{
   title: string;
@@ -27,7 +28,10 @@ export const AdminLayout: React.FC<{
 }> = ({ title, subtitle, actions, children }) => {
   const { currentUser, logout, payments, effectiveStoreStatus } = useApp();
   const navigate = useNavigate();
+  const location = useLocation();
   const [drawerOpen, setDrawerOpen] = useState(false);
+
+  const isAdminHome = location.pathname === '/admin';
 
   const pendingPaymentsCount = payments.filter(
     (p) => p.status === 'Menunggu Verifikasi'
@@ -73,8 +77,8 @@ export const AdminLayout: React.FC<{
             className={({ isActive }) =>
               `flex items-center justify-between gap-2 rounded-[10px] px-3.5 py-2.5 text-sm font-semibold transition-colors ${
                 isActive
-                  ? 'bg-[#245C3D] text-white'
-                  : 'text-[#243128] hover:bg-[#EEF5EC]'
+                  ? 'bg-[#205236] text-white'
+                  : 'text-[#1D2820] hover:bg-[#EBF3EA]'
               }`
             }
           >
@@ -115,14 +119,14 @@ export const AdminLayout: React.FC<{
       {/* Desktop Sidebar (Sticky, does not scroll with page) */}
       <aside className="hidden w-64 shrink-0 flex-col border-r border-[#DCE5DA] bg-white lg:sticky lg:top-0 lg:flex lg:h-screen no-print">
         <div className="flex h-16 shrink-0 items-center gap-2.5 border-b border-[#EEF2EC] px-5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#245C3D] text-white">
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#205236] text-white">
             <Leaf className="h-4 w-4" aria-hidden="true" />
           </span>
           <div>
-            <p className="font-brand text-base font-bold text-[#245C3D]">
+            <p className="font-brand text-base font-bold text-[#205236]">
               Efdi Kitchen
             </p>
-            <p className="text-xs font-medium text-[#55645A]">
+            <p className="text-xs font-medium text-[#525E54]">
               Operasional ({currentUser?.role})
             </p>
           </div>
@@ -195,13 +199,13 @@ export const AdminLayout: React.FC<{
             <span
               className={`hidden sm:inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
                 effectiveStoreStatus.isOpen
-                  ? 'bg-[#EEF5EC] text-[#245C3D]'
+                  ? 'bg-[#EBF3EA] text-[#205236]'
                   : 'bg-[#FEF7E0] text-[#855800]'
               }`}
             >
               <span
                 className={`h-2 w-2 rounded-full ${
-                  effectiveStoreStatus.isOpen ? 'bg-[#245C3D]' : 'bg-[#9A6700]'
+                  effectiveStoreStatus.isOpen ? 'bg-[#205236]' : 'bg-[#9A6700]'
                 }`}
               />
               {effectiveStoreStatus.isOpen ? 'Toko Buka' : 'Toko Tutup'}
@@ -228,16 +232,19 @@ export const AdminLayout: React.FC<{
 
         <main id="main-content" tabIndex={-1} className="flex-1 p-4 sm:p-6 outline-none">
           <div className="animate-fade-up mx-auto max-w-7xl space-y-6">
-            {actions && (
+            {(!isAdminHome || actions) && (
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="sm:hidden">
+                <div className="flex flex-wrap items-center gap-3">
+                  {!isAdminHome && <BackButton fallbackTo="/admin" />}
                   {subtitle && (
-                    <p className="text-xs text-[#55645A]">{subtitle}</p>
+                    <p className="text-xs text-[#525E54] sm:hidden">{subtitle}</p>
                   )}
                 </div>
-                <div className="flex flex-wrap items-center gap-2 ml-auto">
-                  {actions}
-                </div>
+                {actions && (
+                  <div className="flex flex-wrap items-center gap-2 ml-auto">
+                    {actions}
+                  </div>
+                )}
               </div>
             )}
             {children}

@@ -5,11 +5,10 @@ import {
   Eye,
   EyeOff,
   Info,
-  Leaf,
   Lock,
 } from 'lucide-react';
 import { CustomerLayout } from '../../components/layout/CustomerLayout';
-import { Button, Input } from '../../components/ui/FormControls';
+import { BackButton, Button, Input } from '../../components/ui/FormControls';
 import { useApp } from '../../context/AppContext';
 
 export const LoginPage: React.FC = () => {
@@ -72,42 +71,35 @@ export const LoginPage: React.FC = () => {
 
   return (
     <CustomerLayout>
-      <div className="animate-fade-up mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:py-12">
-        <div className="grid grid-cols-1 overflow-hidden rounded-2xl border border-[#E2E8E0] bg-white shadow-xs lg:grid-cols-12">
-          {/* Left supportive food photography */}
-          <div className="relative hidden bg-[#EEF5EC] lg:col-span-5 lg:block">
-            <img
-              src="/images/login-catering.jpg"
-              alt="Hidangan katering Efdi Kitchen siap saji"
-              className="h-full w-full object-cover"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#243128]/75 via-[#243128]/20 to-transparent p-6 flex flex-col justify-end text-white">
-              <div className="inline-flex w-fit items-center gap-1.5 rounded-full bg-white/90 px-3 py-1 text-xs font-semibold text-[#245C3D]">
-                <Leaf className="h-3.5 w-3.5" aria-hidden="true" />
-                Efdi Kitchen
-              </div>
-              <p className="font-brand mt-3 text-xl font-bold leading-snug">
-                Satu pintu masuk untuk pelanggan maupun pengelola dapur.
-              </p>
-            </div>
-          </div>
-
-          {/* Right Form */}
-          <div className="p-6 sm:p-8 lg:col-span-7">
-            <h1 className="font-brand text-2xl font-bold text-[#243128] sm:text-3xl">
+      <div className="animate-fade-up mx-auto max-w-xl px-4 py-8 sm:px-6 lg:py-12">
+        <div className="mb-5">
+          <BackButton fallbackTo="/paket" />
+        </div>
+        <div className="card-editorial rounded-2xl p-6 sm:p-8">
+            <h1 className="font-brand text-2xl font-bold text-[#1D2820] sm:text-3xl">
               Masuk ke Akun
             </h1>
-            <p className="mt-1.5 text-sm text-[#55645A]">
+            <p className="mt-1.5 text-sm text-[#525E54]">
               Masuk untuk membuat pesanan katering, mengunggah bukti pembayaran,
               atau mengelola operasional dapur.
             </p>
 
             {orderDraft && (
-              <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-[#C5DEC1] bg-[#EEF5EC] p-3.5 text-xs text-[#245C3D]">
+              <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-[#C6D9C3] bg-[#EBF3EA] p-3.5 text-xs text-[#205236]">
                 <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>
                   Silakan masuk terlebih dahulu. Pilihan paket Anda akan tetap
                   tersimpan dan langsung dilanjutkan ke formulir pemesanan.
+                </span>
+              </div>
+            )}
+
+            {!orderDraft && fromState === '/cek-pesanan' && (
+              <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-[#C6D9C3] bg-[#EBF3EA] p-3.5 text-xs text-[#205236]">
+                <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>
+                  Masuk terlebih dahulu untuk melihat daftar pesanan dan melacak
+                  status pembayaran maupun produksi Anda.
                 </span>
               </div>
             )}
@@ -177,7 +169,7 @@ export const LoginPage: React.FC = () => {
                         ? 'Sembunyikan kata sandi'
                         : 'Tampilkan kata sandi'
                     }
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#55645A] hover:bg-[#F5F7F4] cursor-pointer"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#525E54] hover:bg-[#F4F2EC] cursor-pointer"
                   >
                     {showPassword ? (
                       <EyeOff className="h-4 w-4" aria-hidden="true" />
@@ -199,23 +191,30 @@ export const LoginPage: React.FC = () => {
               </Button>
             </form>
 
-            <div className="mt-5 space-y-2 border-t border-[#EEF2EC] pt-4 text-sm">
-              <p className="text-[#243128]">
-                Belum punya akun pelanggan?{' '}
+            <div className="mt-5 space-y-2 border-t border-[#EFECE4] pt-4 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[#1D2820]">
+                  Belum punya akun pelanggan?{' '}
+                  <Link
+                    to="/register"
+                    className="font-semibold text-[#205236] hover:underline"
+                  >
+                    Daftar
+                  </Link>
+                </p>
                 <Link
-                  to="/register"
-                  className="font-semibold text-[#245C3D] hover:underline"
+                  to="/lupa-password"
+                  className="font-semibold text-[#205236] hover:underline"
                 >
-                  Daftar
+                  Lupa kata sandi?
                 </Link>
-              </p>
-              <p className="text-xs text-[#55645A]">
-                Lupa kata sandi? Silakan hubungi pengelola Efdi Kitchen untuk
-                bantuan pengaturan ulang kata sandi akun Anda.
+              </div>
+              <p className="text-xs text-[#525E54]">
+                Jika kehilangan akses ke Gmail terdaftar, silakan hubungi pengelola
+                Efdi Kitchen untuk bantuan reset akun.
               </p>
             </div>
 
-          </div>
         </div>
       </div>
     </CustomerLayout>

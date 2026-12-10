@@ -1,5 +1,6 @@
 import React from 'react';
-import { Calendar, Clock, Loader2 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { ArrowLeft, Calendar, Clock, Loader2 } from 'lucide-react';
 
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'primary' | 'secondary' | 'outline' | 'danger' | 'ghost';
@@ -300,3 +301,41 @@ export const TimePicker: React.FC<TimePickerProps> = ({
     </div>
   </FieldWrapper>
 );
+
+interface BackButtonProps {
+  fallbackTo?: string;
+  label?: string;
+  className?: string;
+}
+
+/**
+ * Navigasi kembali 1 langkah ke halaman sebelumnya, dengan fallback aman
+ * bila halaman dibuka langsung di tab baru (tanpa riwayat router).
+ */
+export const BackButton: React.FC<BackButtonProps> = ({
+  fallbackTo = '/paket',
+  label = 'Kembali',
+  className = '',
+}) => {
+  const navigate = useNavigate();
+
+  const handleBack = () => {
+    const idx = (window.history.state as { idx?: number } | null)?.idx;
+    if (typeof idx === 'number' && idx > 0) {
+      navigate(-1);
+    } else {
+      navigate(fallbackTo);
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={handleBack}
+      className={`inline-flex items-center gap-2 text-sm font-semibold text-[#205236] transition-colors hover:text-[#173D28] hover:underline cursor-pointer ${className}`}
+    >
+      <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
+      <span>{label}</span>
+    </button>
+  );
+};

@@ -11,6 +11,7 @@ import * as orderService from '../services/pesanan.service';
 import * as paymentService from '../services/pembayaran.service';
 import * as cancellationService from '../services/pembatalan.service';
 import * as operationalService from '../services/operasional.service';
+import * as reviewService from '../services/ulasan.service';
 import { getActiveMenuAddonsByProduct } from '../services/addon.service';
 import {
   getPhotoBuffer,
@@ -50,7 +51,7 @@ export const catalogSearch = endpoint(async (req) => {
     conditions.push('harga_per_porsi <= @hargaMax');
   }
 
-  const [result, addonsByProduct] = await Promise.all([
+  const [result, addonsByProduct, ratingsByProduct] = await Promise.all([
     query.query(`
       SELECT id_produk, nama_paket, jenis_paket, deskripsi, isi_paket, harga_per_porsi,
              CASE WHEN foto_path IS NULL THEN NULL ELSE CONCAT('/media/produk/', id_produk) END AS foto_url
@@ -59,19 +60,25 @@ export const catalogSearch = endpoint(async (req) => {
       ORDER BY nama_paket
     `),
     getActiveMenuAddonsByProduct(),
+    reviewService.getRatingSummariesByProduct(),
   ]);
 
   return {
-    produk: result.recordset.map((row) => ({
-      id_produk: row.id_produk,
-      nama_paket: row.nama_paket,
-      jenis_paket: row.jenis_paket,
-      deskripsi: row.deskripsi,
-      isi_paket: row.isi_paket,
-      harga_per_porsi: Number(row.harga_per_porsi).toFixed(2),
-      foto_url: row.foto_url,
-      grupAddOn: addonsByProduct.get(row.id_produk) ?? [],
-    })),
+    produk: result.recordset.map((row) => {
+      const ratingSummary = ratingsByProduct.get(row.id_produk);
+      return {
+        id_produk: row.id_produk,
+        nama_paket: row.nama_paket,
+        jenis_paket: row.jenis_paket,
+        deskripsi: row.deskripsi,
+        isi_paket: row.isi_paket,
+        harga_per_porsi: Number(row.harga_per_porsi).toFixed(2),
+        foto_url: row.foto_url,
+        grupAddOn: addonsByProduct.get(row.id_produk) ?? [],
+        rata_rating: ratingSummary?.rataRating ?? null,
+        jumlah_ulasan: ratingSummary?.jumlahUlasan ?? 0,
+      };
+    }),
     ...(result.recordset.length === 0 ? { info: 'ERR-CAT-01' } : {}),
   };
 });
@@ -79,7 +86,7 @@ export const catalogSearch = endpoint(async (req) => {
 export const catalogDetail = endpoint(async (req) => {
   const id = Number(req.params.id_produk);
   const pool = await getPool();
-  const [result, addonsByProduct] = await Promise.all([
+  const [result, addonsByProduct, ratingsByProduct] = await Promise.all([
     pool.request()
       .input('id', sql.Int, id)
       .query(`
@@ -90,15 +97,37 @@ export const catalogDetail = endpoint(async (req) => {
         WHERE id_produk = @id AND aktif = 1
       `),
     getActiveMenuAddonsByProduct(id),
+    reviewService.getRatingSummariesByProduct(id),
   ]);
   if (!result.recordset[0]) throw new AppError('ERR-CAT-04', 409, 'Paket tidak tersedia, pilih paket lain');
   const product = result.recordset[0];
+  const ratingSummary = ratingsByProduct.get(id);
   return {
     ...product,
     harga_per_porsi: Number(product.harga_per_porsi).toFixed(2),
     grupAddOn: addonsByProduct.get(id) ?? [],
+    rata_rating: ratingSummary?.rataRating ?? null,
+    jumlah_ulasan: ratingSummary?.jumlahUlasan ?? 0,
   };
 });
+
+export const listProductReviews = endpoint(async (req) => {
+  const id = Number(req.params.id_produk);
+  return reviewService.getProductReviews(id, req.user);
+});
+
+export const createProductReview = endpoint(async (req) => {
+  const productId = Number(req.params.id_produk);
+  const { id_pesanan, rating, komentar } = req.body;
+  return reviewService.createProductReview({
+    productId,
+    orderId: Number(id_pesanan),
+    userId: req.user!.id,
+    rating: Number(rating),
+    komentar: String(komentar),
+    ip: req.ip,
+  });
+}, 201);
 
 export const operationalStatus = endpoint(async () => {
   const result = await operationalService.cekStatus();

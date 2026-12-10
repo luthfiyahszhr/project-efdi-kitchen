@@ -11,6 +11,7 @@ services:
       - "3900:3900" # S3 API (upload/download dari backend)
       - "3902:3902" # S3 Web (opsional: akses publik foto via browser)
 
+
 volumes:
   garage-meta:
   garage-data:

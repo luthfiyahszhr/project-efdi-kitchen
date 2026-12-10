@@ -10,7 +10,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { CustomerLayout } from '../../components/layout/CustomerLayout';
-import { Button, Input } from '../../components/ui/FormControls';
+import { BackButton, Button, Input } from '../../components/ui/FormControls';
 import { useApp } from '../../context/AppContext';
 import { isValidIndonesianPhone } from '../../utils/format';
 
@@ -165,7 +165,10 @@ export const RegisterPage: React.FC = () => {
   return (
     <CustomerLayout>
       <div className="animate-fade-up mx-auto max-w-xl px-4 py-8 sm:px-6 lg:py-12">
-        <div className="rounded-2xl border border-[#DCE5DA] bg-white p-6 shadow-xs sm:p-8">
+        <div className="mb-5">
+          <BackButton fallbackTo="/login" />
+        </div>
+        <div className="card-editorial rounded-2xl p-6 sm:p-8">
           {/* Step indicator */}
           <div className="flex items-center gap-2.5">
             <span className="inline-flex items-center rounded-full border border-[#C6D9C3] bg-[#EBF3EA] px-2.5 py-0.5 text-xs font-semibold text-[#205236] tabular-nums">
@@ -388,7 +391,7 @@ export const RegisterPage: React.FC = () => {
             </form>
           )}
 
-          <p className="mt-5 border-t border-[#EEF2EC] pt-4 text-center text-sm text-[#525E54]">
+          <p className="mt-5 border-t border-[#EFECE4] pt-4 text-center text-sm text-[#525E54]">
             Sudah memiliki akun?{' '}
             <Link to="/login" className="font-semibold text-[#205236] hover:underline">
               Masuk di sini

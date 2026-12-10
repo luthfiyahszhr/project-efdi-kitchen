@@ -11,6 +11,7 @@ import { CustomerLayout } from '../../components/layout/CustomerLayout';
 import { StoreStatusBanner } from '../../components/ui/Badges';
 import { ProductPhoto } from '../../components/ui/DataDisplay';
 import {
+  BackButton,
   Button,
   DatePicker,
   Input,
@@ -347,6 +348,9 @@ export const OrderFormPage: React.FC = () => {
   return (
     <CustomerLayout>
       <div className="animate-fade-up mx-auto max-w-6xl px-4 py-8 pb-28 sm:px-6 lg:pb-8">
+        <div className="mb-4">
+          <BackButton fallbackTo="/paket" />
+        </div>
         <div className="mb-6">
           <h1 className="font-brand text-2xl font-bold tracking-tight text-[#1D2820] sm:text-3xl">
             Formulir Pemesanan Katering
@@ -357,9 +361,11 @@ export const OrderFormPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="mb-6">
-          <StoreStatusBanner status={effectiveStoreStatus} />
-        </div>
+        {!effectiveStoreStatus.isOpen && (
+          <div className="mb-6">
+            <StoreStatusBanner status={effectiveStoreStatus} showMode={isStaff} />
+          </div>
+        )}
 
         {!effectiveStoreStatus.isOpen && (
           <div

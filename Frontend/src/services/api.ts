@@ -106,7 +106,10 @@ async function requestApi<TResponse>(
         path === TsdEndpoints.auth.login
         || path === TsdEndpoints.auth.requestRegisterOtp
         || path === TsdEndpoints.auth.register
+        || path === TsdEndpoints.auth.requestForgotPasswordOtp
+        || path === TsdEndpoints.auth.resetForgotPassword
         || path === TsdEndpoints.katalog.cari
+        || path.endsWith('/ulasan')
         || path === TsdEndpoints.operasional.status
         || path === TsdEndpoints.pesanan.status
         || path === TsdEndpoints.pesanan.unduhNota
@@ -156,11 +159,15 @@ export const TsdEndpoints = {
     login: '/auth/login',
     requestRegisterOtp: '/auth/register/request-otp',
     register: '/auth/register',
+    requestForgotPasswordOtp: '/auth/forgot-password/request-otp',
+    resetForgotPassword: '/auth/forgot-password/reset',
     logout: '/auth/logout',
   },
   katalog: {
     cari: '/katalog/cari',
     detail: (idProduk: number) => `/katalog/${idProduk}/detail`,
+    ulasan: (idProduk: number) => `/katalog/${idProduk}/ulasan`,
+    buatUlasan: (idProduk: number) => `/katalog/${idProduk}/ulasan/buat`,
   },
   operasional: {
     status: '/operasional/status',
@@ -203,6 +210,8 @@ export const TsdEndpoints = {
     simpanOperasional: '/admin/operasional',
     rekapLaporan: '/admin/laporan/rekap',
     auditLog: '/admin/audit-log',
+    balasUlasan: (idUlasan: number) => `/admin/ulasan/${idUlasan}/balas`,
+    moderasiUlasan: (idUlasan: number) => `/admin/ulasan/${idUlasan}/visibilitas`,
     cariCustomer: '/admin/customer/cari',
     resetPasswordCustomer: (idPengguna: number) =>
       `/admin/customer/${idPengguna}/reset-password`,

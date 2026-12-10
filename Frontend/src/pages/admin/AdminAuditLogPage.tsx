@@ -59,6 +59,7 @@ const ENTITAS_OPTIONS = [
   { value: 'GrupAddOn', label: 'GrupAddOn' },
   { value: 'OpsiAddOn', label: 'OpsiAddOn' },
   { value: 'PengaturanPemesanan', label: 'PengaturanPemesanan' },
+  { value: 'UlasanProduk', label: 'UlasanProduk' },
   { value: 'LogAktivitas', label: 'LogAktivitas' },
 ];
 
@@ -665,7 +666,7 @@ export const AdminAuditLogPage: React.FC = () => {
                             )}
                           </div>
                         ) : (
-                          <span className="text-xs font-medium italic text-[#525E54]">
+                          <span className="text-xs font-medium text-[#525E54]">
                             Sistem / Tamu
                           </span>
                         )}
@@ -781,7 +782,7 @@ export const AdminAuditLogPage: React.FC = () => {
                       )}
                     </>
                   ) : (
-                    <span className="italic text-[#525E54]">Sistem / Tamu</span>
+                    <span className="text-[#525E54]">Sistem / Tamu</span>
                   )}
                 </dd>
               </div>
@@ -849,7 +850,7 @@ export const AdminAuditLogPage: React.FC = () => {
                       {formattedOldData}
                     </pre>
                   ) : (
-                    <p className="py-6 text-center text-xs italic text-[#525E54]">
+                    <p className="py-6 text-center text-xs text-[#525E54]">
                       Tidak ada data
                     </p>
                   )}
@@ -871,7 +872,7 @@ export const AdminAuditLogPage: React.FC = () => {
                       {formattedNewData}
                     </pre>
                   ) : (
-                    <p className="py-6 text-center text-xs italic text-[#525E54]">
+                    <p className="py-6 text-center text-xs text-[#525E54]">
                       Tidak ada data
                     </p>
                   )}

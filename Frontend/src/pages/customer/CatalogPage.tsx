@@ -1,10 +1,12 @@
-import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import {
   ArrowDown,
+  ExternalLink,
   Filter,
+  MapPin,
   RotateCcw,
   Search,
   X,
@@ -14,16 +16,16 @@ import { StoreStatusBanner } from '../../components/ui/Badges';
 import { PackageCard, Pagination } from '../../components/ui/DataDisplay';
 import { EmptyState, SkeletonCard } from '../../components/ui/Feedback';
 import { Button } from '../../components/ui/FormControls';
-import { SplitWordsHeading } from '../../components/ui/SmoothScrollAndMotion';
+import { SplitWordsHeading, useSmoothScroll } from '../../components/ui/SmoothScrollAndMotion';
 import { useApp } from '../../context/AppContext';
 import type { JenisPaket, Product } from '../../types/domain';
-import { formatRupiah } from '../../utils/format';
 
 gsap.registerPlugin(ScrollTrigger);
 
 type PriceRange = 'semua' | 'dibawah-25' | '25-35' | 'diatas-35';
+type SortOption = 'unggulan' | 'nama-asc' | 'harga-asc' | 'harga-desc';
 
-const PAGE_SIZE_OPTIONS = [5, 10, 20];
+const PAGE_SIZE = 9;
 
 const PRICE_OPTIONS: { value: PriceRange; label: string }[] = [
   { value: 'semua', label: 'Semua Harga' },
@@ -31,6 +33,24 @@ const PRICE_OPTIONS: { value: PriceRange; label: string }[] = [
   { value: '25-35', label: 'Rp25.000 – Rp35.000' },
   { value: 'diatas-35', label: 'Di atas Rp35.000' },
 ];
+
+const SORT_OPTIONS: { value: SortOption; label: string }[] = [
+  { value: 'unggulan', label: 'Menu Utama Dulu' },
+  { value: 'nama-asc', label: 'Nama A–Z' },
+  { value: 'harga-asc', label: 'Harga Terendah' },
+  { value: 'harga-desc', label: 'Harga Tertinggi' },
+];
+
+const EFDI_MAPS_SHORT_URL = 'https://maps.app.goo.gl/44ffoZccGrhJPfZ66';
+const EFDI_MAPS_EMBED_URL =
+  'https://www.google.com/maps?q=-7.5464949,110.7884924&hl=id&z=17&output=embed';
+
+function getCategoryPriority(jenis: string): number {
+  const norm = jenis.trim().toLowerCase();
+  if (norm === 'makan berat' || norm === 'nasi box' || norm === 'tumpeng' || norm === 'prasmanan') return 0;
+  if (norm === 'snack' || norm === 'snack box') return 1;
+  return 2;
+}
 
 export const CatalogPage: React.FC = () => {
   const {
@@ -43,11 +63,22 @@ export const CatalogPage: React.FC = () => {
     setOrderDraft,
   } = useApp();
   const navigate = useNavigate();
+  const location = useLocation();
+  const { scrollToElement } = useSmoothScroll();
+
+  useEffect(() => {
+    if (location.hash === '#lokasi-efdi') {
+      const timer = window.setTimeout(() => {
+        scrollToElement(document.getElementById('lokasi-efdi'), -72);
+      }, 80);
+      return () => window.clearTimeout(timer);
+    }
+  }, [location.hash, scrollToElement]);
 
   const [search, setSearch] = useState('');
   const [selectedJenis, setSelectedJenis] = useState<'Semua' | JenisPaket>('Semua');
   const [priceRange, setPriceRange] = useState<PriceRange>('semua');
-  const [pageSize, setPageSize] = useState<number>(10);
+  const [sortBy, setSortBy] = useState<SortOption>('unggulan');
   const [page, setPage] = useState(1);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
 
@@ -60,7 +91,9 @@ export const CatalogPage: React.FC = () => {
   );
 
   const jenisOptions = useMemo<('Semua' | JenisPaket)[]>(() => {
-    const unique = Array.from(new Set(activeProducts.map((p) => p.jenis)));
+    const unique = Array.from(new Set(activeProducts.map((p) => p.jenis))).sort(
+      (a, b) => getCategoryPriority(a) - getCategoryPriority(b) || a.localeCompare(b, 'id')
+    );
     if (unique.length === 0) {
       return ['Semua', 'Makan Berat', 'Snack', 'Lain Lain'];
     }
@@ -79,7 +112,7 @@ export const CatalogPage: React.FC = () => {
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return activeProducts.filter((p) => {
+    const matched = activeProducts.filter((p) => {
       if (q) {
         const hay = `${p.nama} ${p.jenis} ${p.ringkasanIsi} ${p.deskripsi} ${p.isiLengkap.join(' ')}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -97,26 +130,38 @@ export const CatalogPage: React.FC = () => {
       if (priceRange === 'diatas-35' && p.hargaPerPorsi <= 35000) return false;
       return true;
     });
-  }, [activeProducts, priceRange, search, selectedJenis]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredProducts.length / pageSize));
+    return [...matched].sort((a, b) => {
+      if (sortBy === 'harga-asc') {
+        return a.hargaPerPorsi - b.hargaPerPorsi || a.nama.localeCompare(b.nama, 'id');
+      }
+      if (sortBy === 'harga-desc') {
+        return b.hargaPerPorsi - a.hargaPerPorsi || a.nama.localeCompare(b.nama, 'id');
+      }
+      if (sortBy === 'nama-asc') {
+        return a.nama.localeCompare(b.nama, 'id');
+      }
+      const catDiff = getCategoryPriority(a.jenis) - getCategoryPriority(b.jenis);
+      if (catDiff !== 0) return catDiff;
+      const photoDiff = Number(Boolean(b.fotoUrl)) - Number(Boolean(a.fotoUrl));
+      if (photoDiff !== 0) return photoDiff;
+      return a.nama.localeCompare(b.nama, 'id');
+    });
+  }, [activeProducts, priceRange, search, selectedJenis, sortBy]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredProducts.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
 
   const paginatedProducts = useMemo(() => {
-    const start = (safePage - 1) * pageSize;
-    return filteredProducts.slice(start, start + pageSize);
-  }, [filteredProducts, pageSize, safePage]);
-
-  const rangeStart = filteredProducts.length === 0 ? 0 : (safePage - 1) * pageSize + 1;
-  const rangeEnd = Math.min(safePage * pageSize, filteredProducts.length);
-
-  const lowestPrice = useMemo(() => {
-    if (activeProducts.length === 0) return null;
-    return Math.min(...activeProducts.map((p) => p.hargaPerPorsi));
-  }, [activeProducts]);
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredProducts.slice(start, start + PAGE_SIZE);
+  }, [filteredProducts, safePage]);
 
   const hasActiveFilters =
-    search.trim() !== '' || selectedJenis !== 'Semua' || priceRange !== 'semua';
+    search.trim() !== '' ||
+    selectedJenis !== 'Semua' ||
+    priceRange !== 'semua' ||
+    sortBy !== 'unggulan';
 
   useLayoutEffect(() => {
     if (typeof window === 'undefined') return;
@@ -158,12 +203,13 @@ export const CatalogPage: React.FC = () => {
       window.cancelAnimationFrame(rafId);
       ctx.revert();
     };
-  }, [paginatedProducts.length, pageSize, safePage, selectedJenis, priceRange, search]);
+  }, [paginatedProducts.length, safePage, selectedJenis, priceRange, search]);
 
   const resetFilters = () => {
     setSearch('');
     setSelectedJenis('Semua');
     setPriceRange('semua');
+    setSortBy('unggulan');
     setPage(1);
   };
 
@@ -173,11 +219,6 @@ export const CatalogPage: React.FC = () => {
       behavior: 'smooth',
       block: 'start',
     });
-  };
-
-  const handlePageSizeChange = (nextSize: number) => {
-    setPageSize(nextSize);
-    setPage(1);
   };
 
   const handleOrderClick = (product: Product) => {
@@ -213,21 +254,24 @@ export const CatalogPage: React.FC = () => {
   return (
     <CustomerLayout>
       {/* Editorial Hero Section */}
-      <section className="bg-leaf-motif border-b border-[#DFDBD0]">
-        <div className="mx-auto grid max-w-6xl grid-cols-1 items-center gap-8 px-4 py-10 sm:px-6 lg:grid-cols-12 lg:gap-12 lg:py-14">
+      <section className="relative overflow-hidden border-b border-[#DFDBD0] bg-[#F6F3EC]">
+        <img
+          src="/images/hero-bg.jpg"
+          alt=""
+          aria-hidden="true"
+          decoding="async"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-60"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#FBF9F5]/88 via-[#FBF9F5]/72 to-[#F6F3EC]/52"
+        />
+        <div className="relative z-10 mx-auto grid max-w-6xl grid-cols-1 items-center gap-8 px-4 py-10 sm:px-6 lg:grid-cols-12 lg:gap-12 lg:py-14">
           <div className="space-y-5 lg:col-span-6">
             <div className="inline-flex flex-wrap items-center gap-2 border-l-2 border-[#205236] pl-3 text-xs font-semibold tracking-wide text-[#525E54]">
               <span className="uppercase tracking-[0.12em] text-[#205236]">
                 Katering Masakan Rumahan Indonesia
               </span>
-              {lowestPrice !== null && (
-                <>
-                  <span className="text-[#C7C1B2]" aria-hidden="true">•</span>
-                  <span className="text-[#1D2820] tabular-nums">
-                    Mulai {formatRupiah(lowestPrice)}/porsi
-                  </span>
-                </>
-              )}
             </div>
 
             <SplitWordsHeading
@@ -238,30 +282,37 @@ export const CatalogPage: React.FC = () => {
               className="font-brand text-3xl font-bold leading-[1.15] text-[#1D2820] sm:text-4xl lg:text-[42px]"
             />
 
-            <p className="max-w-xl text-[15px] leading-relaxed text-[#525E54]">
-              Sedia Nasi box, tumpeng, dan prasmanan. Terdapat detail menu, jadwal pasti, proses terpantau, 
+            <p className="max-w-lg text-[15px] leading-[1.65] text-[#525E54]">
+              Sedia nasi box, tumpeng, dan prasmanan. Terdapat detail menu, jadwal pasti, proses terpantau, 
               dan yang terpenting masakan dimasak segar sesuai jadwal.
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <a
                 href="#katalog-paket"
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-[10px] bg-[#205236] px-5 text-sm font-semibold text-white shadow-2xs transition-all duration-150 hover:bg-[#173D28] active:scale-[0.99]"
+                onClick={(e) => {
+                  e.preventDefault();
+                  scrollToElement(catalogSectionRef.current, -72);
+                }}
+                className="group inline-flex min-h-[44px] items-center gap-2 rounded-[10px] bg-[#205236] px-5 text-sm font-semibold text-white shadow-2xs transition-all duration-150 hover:bg-[#173D28] active:scale-[0.99]"
               >
                 Telusuri Menu Paket
-                <ArrowDown className="h-4 w-4" aria-hidden="true" />
+                <ArrowDown
+                  className="h-4 w-4 transition-transform duration-200 group-hover:translate-y-0.5"
+                  aria-hidden="true"
+                />
               </a>
               <Button
                 variant="outline"
                 onClick={() => navigate('/cek-pesanan')}
               >
-                Lacak Kode Pesanan
+                {currentUser?.role === 'Customer' ? 'Lihat Pesanan Saya' : 'Lacak Pesanan'}
               </Button>
             </div>
 
             {/* Editorial Specification Ledger */}
-            <dl className="grid max-w-sm grid-cols-2 divide-x divide-[#DFDBD0] rounded-xl border border-[#DFDBD0] bg-white/90 py-3.5">
-              <div className="px-4">
+            <dl className="grid w-full max-w-md grid-cols-2 divide-x divide-[#DFDBD0] rounded-xl border border-[#DFDBD0] bg-white/90 py-3.5">
+              <div className="px-5">
                 <dt className="text-[11px] font-medium text-[#525E54]">
                   Batas Pemesanan
                 </dt>
@@ -269,7 +320,7 @@ export const CatalogPage: React.FC = () => {
                   Minimal H-1
                 </dd>
               </div>
-              <div className="px-4">
+              <div className="px-5">
                 <dt className="text-[11px] font-medium text-[#525E54]">
                   Ketentuan DP
                 </dt>
@@ -281,31 +332,69 @@ export const CatalogPage: React.FC = () => {
           </div>
 
           <div className="lg:col-span-6">
-            <figure className="card-editorial overflow-hidden p-2.5">
-              <div className="overflow-hidden rounded-xl border border-[#DFDBD0]">
+            {/* Dekorasi 3 kartu foto bertumpuk (tanpa navigasi) */}
+            <div
+              className="group/stack relative mx-auto flex h-[330px] w-full max-w-[460px] items-center justify-center select-none sm:h-[370px] lg:ml-auto lg:mr-0"
+              aria-label="Galeri sajian Efdi Kitchen"
+            >
+              {/* Kartu Kiri: Tumpeng */}
+              <div className="absolute left-2 sm:left-3 z-0 w-[52%] aspect-[4/5] -rotate-6 origin-bottom-right overflow-hidden rounded-[24px] border-4 border-white bg-[#EBF3EA] shadow-[0_14px_30px_-10px_rgba(29,40,32,0.22)] transition-all duration-300 ease-out group-hover/stack:-translate-x-5 sm:group-hover/stack:-translate-x-7 group-hover/stack:-translate-y-1 group-hover/stack:-rotate-9 group-hover/stack:shadow-[0_18px_36px_-10px_rgba(29,40,32,0.26)] motion-reduce:transition-none motion-reduce:group-hover/stack:transform-none">
+                <img
+                  src="/images/tumpeng-mini.jpg"
+                  alt="Sajian Tumpeng Efdi Kitchen"
+                  decoding="async"
+                  className="h-full w-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#1D2820]/35 via-transparent to-transparent" />
+                <span className="absolute bottom-3 left-3 rounded-full bg-white/95 px-3 py-1 text-[11px] font-semibold text-[#1D2820] shadow-xs">
+                  Tumpeng
+                </span>
+              </div>
+
+              {/* Kartu Kanan: Prasmanan */}
+              <div className="absolute right-2 sm:right-3 z-0 w-[52%] aspect-[4/5] rotate-6 origin-bottom-left overflow-hidden rounded-[24px] border-4 border-white bg-[#F4F2EC] shadow-[0_14px_30px_-10px_rgba(29,40,32,0.22)] transition-all duration-300 ease-out group-hover/stack:translate-x-5 sm:group-hover/stack:translate-x-7 group-hover/stack:-translate-y-1 group-hover/stack:rotate-9 group-hover/stack:shadow-[0_18px_36px_-10px_rgba(29,40,32,0.26)] motion-reduce:transition-none motion-reduce:group-hover/stack:transform-none">
+                <img
+                  src="/images/prasmanan.jpg"
+                  alt="Sajian Prasmanan Efdi Kitchen"
+                  decoding="async"
+                  className="h-full w-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#1D2820]/35 via-transparent to-transparent" />
+                <span className="absolute bottom-3 right-3 rounded-full bg-white/95 px-3 py-1 text-[11px] font-semibold text-[#1D2820] shadow-xs">
+                  Prasmanan
+                </span>
+              </div>
+
+              {/* Kartu Tengah (Utama): Nasi Box */}
+              <figure className="relative z-10 w-[58%] aspect-[4/5] overflow-hidden rounded-[26px] border-4 border-white bg-white shadow-[0_20px_44px_-12px_rgba(29,40,32,0.28)] transition-all duration-300 ease-out group-hover/stack:-translate-y-1 group-hover/stack:shadow-[0_24px_48px_-12px_rgba(29,40,32,0.3)] motion-reduce:transition-none motion-reduce:group-hover/stack:transform-none">
                 <img
                   src="/images/hero-nasi-box.jpg"
                   alt="Sajian nasi box katering masakan Indonesia Efdi Kitchen"
                   fetchPriority="high"
                   decoding="async"
-                  className="aspect-[16/10] w-full object-cover"
+                  className="h-full w-full object-cover"
                 />
-              </div>
-              <figcaption className="flex items-center justify-between px-2 pt-2.5 pb-1 text-xs text-[#525E54]">
-                <span className="font-semibold text-[#1D2820]">
-                  Penyajian Nasi Box &amp; Prasmanan Efdi Kitchen
-                </span>
-                <span className="tabular-nums">Dikemas rapi sesuai porsi</span>
-              </figcaption>
-            </figure>
+                <div className="absolute inset-0 bg-gradient-to-t from-[#1D2820]/45 via-transparent to-transparent" />
+                <figcaption className="absolute inset-x-3 bottom-3 rounded-2xl border border-[#DFDBD0]/80 bg-white/95 px-3.5 py-2.5 shadow-sm backdrop-blur-xs">
+                  <p className="text-xs font-bold leading-snug text-[#1D2820] sm:text-[13px]">
+                    Penyajian Nasi Box Efdi Kitchen
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-[#525E54]">
+                    Dikemas rapi sesuai porsi
+                  </p>
+                </figcaption>
+              </figure>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* Operational Status Banner */}
-      <section className="mx-auto max-w-6xl px-4 pt-8 sm:px-6">
-        <StoreStatusBanner status={effectiveStoreStatus} />
-      </section>
+      {/* Operational Status Banner — hanya tampil saat pemesanan Tutup (saat Buka sudah ada di Navbar) */}
+      {!effectiveStoreStatus.isOpen && (
+        <section className="mx-auto max-w-6xl px-4 pt-8 sm:px-6">
+          <StoreStatusBanner status={effectiveStoreStatus} showMode={false} />
+        </section>
+      )}
 
       {/* Catalog Section */}
       <section
@@ -324,24 +413,6 @@ export const CatalogPage: React.FC = () => {
               accentWords={['Menu', 'Katering']}
               className="font-brand mt-1 text-2xl font-bold text-[#1D2820] sm:text-3xl"
             />
-            <p className="mt-1 text-sm text-[#525E54] tabular-nums">
-              {filteredProducts.length > 0 ? (
-                <>
-                  Menampilkan{' '}
-                  <strong className="font-semibold text-[#1D2820]">
-                    {rangeStart}–{rangeEnd}
-                  </strong>{' '}
-                  dari{' '}
-                  <strong className="font-semibold text-[#1D2820]">
-                    {filteredProducts.length}
-                  </strong>{' '}
-                  menu
-                  {hasActiveFilters ? ` (total ${activeProducts.length} menu aktif)` : ''}
-                </>
-              ) : (
-                <>0 dari {activeProducts.length} menu aktif sesuai filter</>
-              )}
-            </p>
           </div>
 
           {hasActiveFilters && (
@@ -431,28 +502,54 @@ export const CatalogPage: React.FC = () => {
               })}
             </div>
 
-            <div className="flex items-center gap-2">
-              <label
-                htmlFor="filter-harga-desktop"
-                className="text-xs font-semibold text-[#525E54]"
-              >
-                Harga:
-              </label>
-              <select
-                id="filter-harga-desktop"
-                value={priceRange}
-                onChange={(e) => {
-                  setPriceRange(e.target.value as PriceRange);
-                  setPage(1);
-                }}
-                className="min-h-[36px] rounded-[10px] border border-[#CFC9BC] bg-[#FBF9F5] px-3 text-xs font-semibold text-[#1D2820] transition-colors focus:border-[#205236] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#205236]/15 cursor-pointer"
-              >
-                {PRICE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="filter-harga-desktop"
+                  className="text-xs font-semibold text-[#525E54]"
+                >
+                  Harga:
+                </label>
+                <select
+                  id="filter-harga-desktop"
+                  value={priceRange}
+                  onChange={(e) => {
+                    setPriceRange(e.target.value as PriceRange);
+                    setPage(1);
+                  }}
+                  className="min-h-[36px] rounded-[10px] border border-[#CFC9BC] bg-[#FBF9F5] px-3 text-xs font-semibold text-[#1D2820] transition-colors focus:border-[#205236] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#205236]/15 cursor-pointer"
+                >
+                  {PRICE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="sort-catalog-desktop"
+                  className="text-xs font-semibold text-[#525E54]"
+                >
+                  Urutkan:
+                </label>
+                <select
+                  id="sort-catalog-desktop"
+                  value={sortBy}
+                  onChange={(e) => {
+                    setSortBy(e.target.value as SortOption);
+                    setPage(1);
+                  }}
+                  className="min-h-[36px] rounded-[10px] border border-[#CFC9BC] bg-[#FBF9F5] px-3 text-xs font-semibold text-[#1D2820] transition-colors focus:border-[#205236] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#205236]/15 cursor-pointer"
+                >
+                  {SORT_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
           </div>
         </div>
@@ -498,15 +595,69 @@ export const CatalogPage: React.FC = () => {
                 page={safePage}
                 totalPages={totalPages}
                 totalItems={filteredProducts.length}
-                pageSize={pageSize}
+                pageSize={PAGE_SIZE}
                 itemLabel="menu"
-                pageSizeOptions={PAGE_SIZE_OPTIONS}
                 alwaysShow
+                hideSummary
                 onPageChange={handlePageChange}
-                onPageSizeChange={handlePageSizeChange}
               />
             </>
           )}
+        </div>
+      </section>
+
+      {/* Store Location & Google Maps Section */}
+      <section id="lokasi-efdi" className="mx-auto max-w-6xl px-4 pb-8 pt-4 sm:px-6">
+        <div className="grid grid-cols-1 items-center gap-6 border-t border-[#DFDBD0] pt-8 lg:grid-cols-12 lg:gap-10 lg:pt-10">
+          <div className="space-y-4 lg:col-span-5">
+            <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#205236]">
+              Lokasi Dapur
+            </p>
+            <h2 className="font-brand text-2xl font-bold text-[#1D2820] sm:text-3xl">
+              Kunjungi Efdi Kitchen
+            </h2>
+            <p className="text-sm leading-relaxed text-[#525E54]">
+              Apabila ingin mengunjungi dapur kami secara offline atau mengambil
+              pesanan yang telah selesai diproduksi, silahkan klik navigasi dibawah.
+            </p>
+
+            <div className="flex items-start gap-2.5 rounded-xl border border-[#DFDBD0] bg-white p-3.5 text-xs text-[#525E54] shadow-2xs">
+              <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#205236]" aria-hidden="true" />
+              <div>
+                <p className="font-semibold text-[#1D2820]">
+                  Titik Lokasi Google Maps Efdi Kitchen
+                </p>
+                <p className="mt-0.5 tabular-nums">
+                  Koordinat: -7.546495, 110.788492
+                </p>
+              </div>
+            </div>
+
+            <div className="pt-1">
+              <a
+                href={EFDI_MAPS_SHORT_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-[42px] items-center gap-2 rounded-[10px] bg-[#205236] px-4 text-sm font-semibold text-white shadow-2xs transition-colors hover:bg-[#173D28]"
+              >
+                <span>Buka Google Maps</span>
+                <ExternalLink className="h-3.5 w-3.5 text-white/90" aria-hidden="true" />
+              </a>
+            </div>
+          </div>
+
+          <div className="lg:col-span-7">
+            <div className="overflow-hidden rounded-2xl border border-[#DFDBD0] bg-[#EBF3EA] shadow-2xs">
+              <iframe
+                title="Peta Lokasi Efdi Kitchen"
+                src={EFDI_MAPS_EMBED_URL}
+                loading="lazy"
+                referrerPolicy="no-referrer-when-downgrade"
+                className="h-[290px] w-full border-0 sm:h-[340px]"
+                allowFullScreen
+              />
+            </div>
+          </div>
         </div>
       </section>
 
@@ -588,6 +739,31 @@ export const CatalogPage: React.FC = () => {
                       }`}
                     >
                       <span>{opt.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-[#1D2820]">
+                  Urutkan Menu
+                </p>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  {SORT_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={sortBy === opt.value}
+                      onClick={() => {
+                        setSortBy(opt.value);
+                        setPage(1);
+                      }}
+                      className={`min-h-[40px] rounded-xl border px-3 text-xs font-semibold transition-colors ${
+                        sortBy === opt.value
+                          ? 'border-[#205236] bg-[#EBF3EA] text-[#205236]'
+                          : 'border-[#DFDBD0] bg-white text-[#1D2820]'
+                      }`}
+                    >
+                      {opt.label}
                     </button>
                   ))}
                 </div>

@@ -169,7 +169,8 @@ export const PaymentRecordBadge: React.FC<{ status: PaymentRecordStatus }> = ({
 export const StoreStatusBanner: React.FC<{
   status: EffectiveStoreStatus;
   compact?: boolean;
-}> = ({ status, compact = false }) => {
+  showMode?: boolean;
+}> = ({ status, compact = false, showMode = true }) => {
   if (status.isOpen) {
     return (
       <div
@@ -188,9 +189,11 @@ export const StoreStatusBanner: React.FC<{
                 <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
                 Pemesanan Buka
               </span>
-              <span className="text-xs font-medium text-[#525E54]">
-                Mode: {status.mode}
-              </span>
+              {showMode && (
+                <span className="text-xs font-medium text-[#525E54]">
+                  Mode: {status.mode}
+                </span>
+              )}
             </div>
             <p className="mt-0.5 text-sm text-[#1D2820]">{status.reasonText}</p>
           </div>
@@ -216,9 +219,11 @@ export const StoreStatusBanner: React.FC<{
               <Clock className="h-3 w-3" aria-hidden="true" />
               Pemesanan Tutup
             </span>
-            <span className="text-xs font-medium text-[#724E00]">
-              Mode: {status.mode}
-            </span>
+            {showMode && (
+              <span className="text-xs font-medium text-[#724E00]">
+                Mode: {status.mode}
+              </span>
+            )}
           </div>
           {status.nextOpenText ? (
             <p className="mt-1 text-sm text-[#1D2820]">
