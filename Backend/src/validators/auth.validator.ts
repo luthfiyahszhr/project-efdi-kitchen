@@ -44,3 +44,17 @@ export const loginSchema = z.object({
 export const requestRegisterOtp = validateBody(requestRegisterOtpSchema);
 export const register = validateBody(registerSchema);
 export const login = validateBody(loginSchema);
+
+export const requestForgotPasswordOtpSchema = z.object({
+  email: gmailSchema,
+}).strict();
+
+export const resetForgotPasswordSchema = z.object({
+  email: gmailSchema,
+  otp_code: z.string().trim().regex(/^\d{6}$/, 'Kode OTP harus terdiri dari 6 digit angka'),
+  password: z.string().min(8, 'Kata sandi baru minimal 8 karakter'),
+  konfirmasi_password: z.string().min(8, 'Konfirmasi kata sandi minimal 8 karakter'),
+}).strict();
+
+export const requestForgotPasswordOtp = validateBody(requestForgotPasswordOtpSchema);
+export const resetForgotPassword = validateBody(resetForgotPasswordSchema);

@@ -1,10 +1,25 @@
-import React, { useEffect, useLayoutEffect, useRef } from 'react';
+/* eslint-disable react-refresh/only-export-components */
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import Lenis from 'lenis';
 
 gsap.registerPlugin(ScrollTrigger);
+
+interface SmoothScrollContextValue {
+  scrollToElement: (target: HTMLElement | null, offset?: number) => void;
+}
+
+const SmoothScrollContext = createContext<SmoothScrollContextValue>({
+  scrollToElement: (target) => {
+    target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  },
+});
+
+export function useSmoothScroll(): SmoothScrollContextValue {
+  return useContext(SmoothScrollContext);
+}
 
 export const SmoothScrollProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
@@ -54,7 +69,24 @@ export const SmoothScrollProvider: React.FC<{ children: React.ReactNode }> = ({
     return () => window.clearTimeout(timer);
   }, [location.pathname]);
 
-  return <>{children}</>;
+  const scrollToElement = useCallback((target: HTMLElement | null, offset = -72) => {
+    if (!target) return;
+    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (lenisRef.current && !prefersReduced) {
+      lenisRef.current.scrollTo(target, { offset, duration: 0.9 });
+    } else {
+      target.scrollIntoView({
+        behavior: prefersReduced ? 'auto' : 'smooth',
+        block: 'start',
+      });
+    }
+  }, []);
+
+  return (
+    <SmoothScrollContext.Provider value={{ scrollToElement }}>
+      {children}
+    </SmoothScrollContext.Provider>
+  );
 };
 
 interface SplitWordsHeadingProps {
@@ -133,7 +165,7 @@ export const SplitWordsHeading: React.FC<SplitWordsHeadingProps> = ({
               <span
                 data-gsap-word
                 className={`inline-block will-change-transform ${
-                  isAccent ? 'italic font-normal text-[#205236]' : ''
+                  isAccent ? 'not-italic text-[#205236]' : ''
                 }`}
               >
                 {word}

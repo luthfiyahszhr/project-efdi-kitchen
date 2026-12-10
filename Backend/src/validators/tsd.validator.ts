@@ -276,3 +276,17 @@ export const auditLogSearchSchema = z.object({
   const time = (v: string) => Date.parse(v.length === 10 ? `${v}T00:00:00+07:00` : v);
   return time(value.dari) < time(value.sampai);
 }, { path: ['sampai'], message: 'sampai harus setelah dari (batas akhir eksklusif)' });
+
+export const createReviewSchema = z.object({
+  id_pesanan: sqlId,
+  rating: z.number().int().min(1, 'Rating minimal 1 bintang').max(5, 'Rating maksimal 5 bintang'),
+  komentar: z.string().trim().min(3, 'Ulasan minimal 3 karakter').max(1000, 'Ulasan maksimal 1000 karakter'),
+}).strict();
+
+export const replyReviewSchema = z.object({
+  balasan: z.string().trim().min(2, 'Balasan minimal 2 karakter').max(1000, 'Balasan maksimal 1000 karakter'),
+}).strict();
+
+export const reviewVisibilitySchema = z.object({
+  tampil: z.boolean(),
+}).strict();

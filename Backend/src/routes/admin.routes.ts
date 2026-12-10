@@ -21,8 +21,10 @@ import {
   paymentSearchSchema,
   paymentVerifySchema,
   productFormSchema,
+  replyReviewSchema,
   reportSchema,
   resetCustomerPasswordSchema,
+  reviewVisibilitySchema,
 } from '../validators/tsd.validator';
 import { lookupRateLimit } from '../middlewares/rateLimit';
 
@@ -79,6 +81,8 @@ router.patch('/produk/:id_produk/grup-addon', positiveId, validateBody(productAd
 router.post('/pesanan/:id_pesanan/detail', positiveId, validateBody(emptyBodySchema), ctrl.orderDetail);
 router.put('/item/:id_item', positiveId, validateBody(inventoryUpdateSchema), ctrl.updateInventoryItem);
 router.patch('/item/:id_item/aktif', positiveId, validateBody(activeProductSchema), ctrl.setInventoryItemActive);
+router.post('/ulasan/:id_ulasan/balas', positiveId, validateBody(replyReviewSchema), ctrl.replyReview);
+router.post('/ulasan/:id_ulasan/visibilitas', positiveId, validateBody(reviewVisibilitySchema), ctrl.setReviewVisibility);
 router.post('/audit-log', authorize('Owner'), validateBody(auditLogSearchSchema), ctrl.auditLog);
 
 export default router;

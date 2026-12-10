@@ -9,6 +9,7 @@ import {
   Image as ImageIcon,
   RefreshCw,
   ShoppingBag,
+  Star,
   Trash2,
   UploadCloud,
   UtensilsCrossed,
@@ -156,6 +157,16 @@ export const PackageCard: React.FC<{
             <div className="mt-2.5">
               <span className="inline-flex items-center gap-1 rounded-md border border-[#C6D9C3] bg-[#EBF3EA]/75 px-2 py-0.5 text-[11px] font-semibold text-[#205236] tabular-nums">
                 {addonGroupCount} grup pilihan add-on tersedia
+              </span>
+            </div>
+          )}
+
+          {(product.jumlahUlasan ?? 0) > 0 && product.rataRating !== null && product.rataRating !== undefined && (
+            <div className="mt-2.5 inline-flex items-center gap-1.5 text-xs font-semibold text-[#1D2820] tabular-nums">
+              <Star className="h-3.5 w-3.5 fill-[#D99B26] text-[#D99B26]" aria-hidden="true" />
+              <span>{product.rataRating.toFixed(1)}</span>
+              <span className="font-normal text-[#525E54]">
+                ({product.jumlahUlasan} ulasan)
               </span>
             </div>
           )}
@@ -499,6 +510,7 @@ export const Pagination: React.FC<{
   itemLabel?: string;
   pageSizeOptions?: number[];
   alwaysShow?: boolean;
+  hideSummary?: boolean;
   onPageChange: (next: number) => void;
   onPageSizeChange?: (nextSize: number) => void;
 }> = ({
@@ -509,6 +521,7 @@ export const Pagination: React.FC<{
   itemLabel = 'paket',
   pageSizeOptions,
   alwaysShow = false,
+  hideSummary = false,
   onPageChange,
   onPageSizeChange,
 }) => {
@@ -526,13 +539,24 @@ export const Pagination: React.FC<{
       : undefined;
 
   const pageItems = buildPaginationItems(page, safeTotalPages);
+  const showSizeSelector = Boolean(
+    pageSize !== undefined &&
+    pageSizeOptions &&
+    pageSizeOptions.length > 1 &&
+    onPageSizeChange
+  );
+  const showLeftSection = !hideSummary || showSizeSelector;
 
   return (
     <nav
       aria-label={`Navigasi halaman ${itemLabel}`}
-      className="flex flex-col items-stretch justify-between gap-3.5 rounded-2xl border border-[#DFDBD0] bg-white px-4 py-3.5 shadow-2xs sm:px-5 lg:flex-row lg:items-center"
+      className={`flex flex-col items-stretch gap-3.5 rounded-2xl border border-[#DFDBD0] bg-white px-4 py-3.5 shadow-2xs sm:px-5 lg:flex-row lg:items-center ${
+        showLeftSection ? 'justify-between' : 'justify-center'
+      }`}
     >
+      {showLeftSection && (
       <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between lg:justify-start lg:gap-4">
+        {!hideSummary && (
         <p className="text-xs leading-relaxed text-[#525E54] tabular-nums">
           {startItem !== undefined &&
           endItem !== undefined &&
@@ -555,11 +579,9 @@ export const Pagination: React.FC<{
             </>
           )}
         </p>
+        )}
 
-        {pageSize !== undefined &&
-          pageSizeOptions &&
-          pageSizeOptions.length > 1 &&
-          onPageSizeChange && (
+        {showSizeSelector && pageSize !== undefined && pageSizeOptions && onPageSizeChange && (
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-medium text-[#525E54]">Tampilkan:</span>
               {pageSizeOptions.length <= 4 ? (
@@ -604,8 +626,9 @@ export const Pagination: React.FC<{
             </div>
           )}
       </div>
+      )}
 
-      <div className="flex flex-wrap items-center justify-center gap-1.5 sm:justify-end">
+      <div className={`flex flex-wrap items-center justify-center gap-1.5 ${showLeftSection ? 'sm:justify-end' : ''}`}>
         <Button
           variant="outline"
           size="sm"

@@ -28,6 +28,11 @@ const LoginPage = lazy(() =>
 const RegisterPage = lazy(() =>
   import('./pages/auth/RegisterPage').then((m) => ({ default: m.RegisterPage }))
 );
+const ForgotPasswordPage = lazy(() =>
+  import('./pages/auth/ForgotPasswordPage').then((m) => ({
+    default: m.ForgotPasswordPage,
+  }))
+);
 const OrderFormPage = lazy(() =>
   import('./pages/customer/OrderFormPage').then((m) => ({
     default: m.OrderFormPage,
@@ -191,6 +196,7 @@ const AppRoutes: React.FC = () => (
       <Route path="/paket/:id" element={<PackageDetailPage />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
+      <Route path="/lupa-password" element={<ForgotPasswordPage />} />
 
       <Route
         path="/pesan"

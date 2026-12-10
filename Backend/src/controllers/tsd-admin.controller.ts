@@ -8,6 +8,7 @@ import { requestContext } from '../utils/context';
 import { dayjs, nowWIB, SQL_NOW_UTC, toWIB } from '../utils/datetime';
 import { ok } from '../utils/response';
 import * as logService from '../services/log.service';
+import * as reviewService from '../services/ulasan.service';
 import * as paymentService from '../services/pembayaran.service';
 import * as inventoryService from '../services/inventaris.service';
 import * as cancellationService from '../services/pembatalan.service';
@@ -1014,3 +1015,23 @@ export const setInventoryItemActive = endpoint(async (req) => withTransaction(as
   }
   return { id_item: id, aktif };
 }, requestContext(req)));
+
+export const replyReview = endpoint(async (req) => {
+  const reviewId = Number(req.params.id_ulasan);
+  return reviewService.replyProductReview({
+    reviewId,
+    staffId: req.user!.id,
+    balasan: String(req.body.balasan),
+    ip: req.ip,
+  });
+});
+
+export const setReviewVisibility = endpoint(async (req) => {
+  const reviewId = Number(req.params.id_ulasan);
+  return reviewService.setReviewVisibility({
+    reviewId,
+    staffId: req.user!.id,
+    tampil: Boolean(req.body.tampil),
+    ip: req.ip,
+  });
+});

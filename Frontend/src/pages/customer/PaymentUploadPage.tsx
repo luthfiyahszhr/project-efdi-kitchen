@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle,
-  ArrowLeft,
   Clock,
   Copy,
   Info,
@@ -17,7 +16,7 @@ import {
 } from '../../components/ui/Badges';
 import { UploadArea } from '../../components/ui/DataDisplay';
 import { ConfirmDialog, EmptyState } from '../../components/ui/Feedback';
-import { Button, Input, Select } from '../../components/ui/FormControls';
+import { BackButton, Button, Input, Select } from '../../components/ui/FormControls';
 import { useApp } from '../../context/AppContext';
 import type { PaymentMethod, PaymentType } from '../../types/domain';
 import { formatRupiah } from '../../utils/format';
@@ -177,13 +176,7 @@ export const PaymentUploadPage: React.FC = () => {
   return (
     <CustomerLayout>
       <div className="animate-fade-up mx-auto max-w-4xl px-4 py-8 sm:px-6 space-y-6">
-        <Link
-          to={`/pesanan/${order.kodePesanan}`}
-          className="inline-flex items-center gap-2 text-sm font-semibold text-[#205236] hover:underline"
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          Kembali ke Status Pesanan
-        </Link>
+        <BackButton fallbackTo={`/pesanan/${order.kodePesanan}`} />
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>

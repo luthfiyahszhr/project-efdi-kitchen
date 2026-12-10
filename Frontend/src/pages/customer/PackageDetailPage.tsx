@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import {
-  ArrowLeft,
   Calculator,
   CheckCircle2,
   ChefHat,
@@ -14,7 +13,8 @@ import { CustomerLayout } from '../../components/layout/CustomerLayout';
 import { StoreStatusBanner } from '../../components/ui/Badges';
 import { ProductPhoto } from '../../components/ui/DataDisplay';
 import { EmptyState, SkeletonCard } from '../../components/ui/Feedback';
-import { Button } from '../../components/ui/FormControls';
+import { BackButton, Button } from '../../components/ui/FormControls';
+import { ProductReviewsSection } from '../../components/ui/ProductReviewsSection';
 import { SplitWordsHeading } from '../../components/ui/SmoothScrollAndMotion';
 import { useApp } from '../../context/AppContext';
 import type { MenuAddonGroup } from '../../types/domain';
@@ -215,17 +215,11 @@ export const PackageDetailPage: React.FC = () => {
   return (
     <CustomerLayout>
       <div className="animate-fade-up mx-auto max-w-6xl px-4 py-8 pb-32 sm:px-6 md:pb-12">
-        <Link
-          to="/paket"
-          className="inline-flex items-center gap-2 text-sm font-semibold text-[#205236] transition-colors hover:text-[#173D28] hover:underline"
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          Kembali ke Katalog
-        </Link>
+        <BackButton fallbackTo="/paket" />
 
         {!storeOpen && (
           <div className="mt-5">
-            <StoreStatusBanner status={effectiveStoreStatus} compact />
+            <StoreStatusBanner status={effectiveStoreStatus} compact showMode={false} />
           </div>
         )}
 
@@ -504,6 +498,15 @@ export const PackageDetailPage: React.FC = () => {
             </div>
           </div>
         </div>
+
+        {/* Ulasan Pelanggan Terverifikasi */}
+        <ProductReviewsSection
+          productId={product.id}
+          productName={product.nama}
+          onReviewsChanged={() => {
+            void fetchProductDetail(product.id);
+          }}
+        />
       </div>
 
       {/* Mobile Sticky Bottom CTA */}

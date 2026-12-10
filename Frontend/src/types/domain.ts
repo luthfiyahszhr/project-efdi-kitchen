@@ -136,6 +136,41 @@ export interface Product {
   komposisi: ProductComposition[];
   grupAddOn?: MenuAddonGroup[];
   produkGrupAddOn?: ProductAddonMapping[];
+  rataRating?: number | null;
+  jumlahUlasan?: number;
+}
+
+export interface ProductReviewItem {
+  id_ulasan: number;
+  id_produk: number;
+  id_pesanan: number;
+  kode_pesanan: string;
+  id_pengguna: number;
+  nama_pelanggan: string;
+  rating: number;
+  komentar: string;
+  balasan_admin: string | null;
+  nama_pembalas: string | null;
+  role_pembalas: string | null;
+  dibalas_pada: string | null;
+  tampil: boolean;
+  dibuat_pada: string;
+  terverifikasi: true;
+}
+
+export interface EligibleReviewOrder {
+  id_pesanan: number;
+  kode_pesanan: string;
+  tanggal_acara: string;
+}
+
+export interface ProductReviewsResponse {
+  id_produk: number;
+  rata_rating: number | null;
+  jumlah_ulasan: number;
+  distribusi: Record<'1' | '2' | '3' | '4' | '5', number>;
+  ulasan: ProductReviewItem[];
+  eligible_orders: EligibleReviewOrder[];
 }
 
 export interface InventoryItem {

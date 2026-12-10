@@ -13,6 +13,7 @@ import {
   Package,
   PlusCircle,
   Settings,
+  ShieldCheck,
   Users,
 } from 'lucide-react';
 import { AdminLayout } from '../../components/layout/AdminLayout';
@@ -153,6 +154,12 @@ export const AdminDashboardPage: React.FC = () => {
             label: 'Rekap Laporan Transaksi',
             desc: 'Penjualan, penerimaan & piutang',
             icon: BarChart3,
+          },
+          {
+            to: '/admin/audit-log',
+            label: 'Audit Log Aktivitas',
+            desc: 'Riwayat integritas & aktivitas sistem',
+            icon: ShieldCheck,
           },
         ]
       : []),

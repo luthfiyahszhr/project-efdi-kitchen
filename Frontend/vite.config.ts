@@ -10,6 +10,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react(), tailwindcss()],
     server: {
+      allowedHosts: ["distinct-jaguar-vessels-exhaust.trycloudflare.com"],
       proxy: {
         '/api': backendTarget,
         '/csrf': backendTarget,

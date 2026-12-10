@@ -125,6 +125,119 @@ export const register: RequestHandler = async (req, res, next) => {
   }
 };
 
+export const requestForgotPasswordOtp: RequestHandler = async (req, res, next) => {
+  try {
+    const normalizedEmail = String(req.body.email).trim().toLowerCase();
+    const pool = await getPool();
+    const found = await pool.request()
+      .input('email', sql.NVarChar(150), normalizedEmail)
+      .query(`
+        SELECT TOP 1 id_pengguna
+        FROM dbo.pengguna
+        WHERE LOWER(email) = @email AND aktif = 1 AND role = N'Customer'
+      `);
+
+    if (!found.recordset[0]) {
+      throw new AppError(
+        'ERR-CUST-01',
+        404,
+        'Akun pelanggan dengan Gmail tersebut tidak ditemukan atau tidak aktif.'
+      );
+    }
+
+    const meta = await requestEmailOtp(normalizedEmail, 'RESET_PASSWORD');
+    res.setHeader('Cache-Control', 'no-store');
+    return ok(res, {
+      sent: true,
+      email: normalizedEmail,
+      expires_in_seconds: meta.expiresInSeconds,
+      cooldown_seconds: meta.cooldownSeconds,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const resetForgotPassword: RequestHandler = async (req, res, next) => {
+  try {
+    const { email, otp_code, password, konfirmasi_password } = req.body;
+    if (password !== konfirmasi_password) {
+      throw new AppError('ERR-AUTH-06', 422, 'Konfirmasi password tidak cocok.');
+    }
+
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const passwordHash = await bcrypt.hash(password, 12);
+
+    const resetResult = await withTransaction(async (trx) => {
+      const found = await new sql.Request(trx)
+        .input('email', sql.NVarChar(150), normalizedEmail)
+        .query(`
+          SELECT TOP 1 id_pengguna
+          FROM dbo.pengguna WITH (UPDLOCK, ROWLOCK)
+          WHERE LOWER(email) = @email AND aktif = 1 AND role = N'Customer'
+        `);
+      const userRow = found.recordset[0] as { id_pengguna: number } | undefined;
+      if (!userRow) {
+        throw new AppError(
+          'ERR-CUST-01',
+          404,
+          'Akun pelanggan dengan Gmail tersebut tidak ditemukan atau tidak aktif.'
+        );
+      }
+
+      const otpCheck = await verifyAndConsumeOtp(trx, normalizedEmail, 'RESET_PASSWORD', String(otp_code));
+      if ('otpId' in otpCheck) {
+        return {
+          ok: false as const,
+          failedOtp: { otpId: otpCheck.otpId, remaining: otpCheck.remaining },
+        };
+      }
+
+      await new sql.Request(trx)
+        .input('id', sql.Int, userRow.id_pengguna)
+        .input('hash', sql.NVarChar(255), passwordHash)
+        .query(`
+          UPDATE dbo.pengguna
+          SET password_hash = @hash,
+              jumlah_gagal = 0,
+              terkunci_sampai = NULL
+          WHERE id_pengguna = @id;
+
+          UPDATE dbo.ApiSession
+          SET expires_at = SYSUTCDATETIME()
+          WHERE id_pengguna = @id AND expires_at > SYSUTCDATETIME();
+        `);
+
+      await logSvc.log({
+        transaction: trx,
+        actorId: userRow.id_pengguna,
+        aksi: 'RESET_PASSWORD_MANDIRI',
+        entitas: 'Pengguna',
+        entitasId: userRow.id_pengguna,
+        ip: req.ip,
+      });
+
+      return { ok: true as const };
+    }, { actorId: null, ip: req.ip });
+
+    if (!resetResult.ok) {
+      await incrementOtpAttempt(resetResult.failedOtp.otpId);
+      throw new AppError(
+        'ERR-VAL-06',
+        422,
+        resetResult.failedOtp.remaining > 0
+          ? `Kode OTP tidak sesuai. Sisa percobaan: ${resetResult.failedOtp.remaining} kali.`
+          : 'Terlalu banyak percobaan OTP salah. Silakan minta kode OTP baru.'
+      );
+    }
+
+    res.setHeader('Cache-Control', 'no-store');
+    return ok(res, { reset: true });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const login: RequestHandler = async (req, res, next) => {
   try {
     const rawIdentity = req.body.kredensial ?? req.body.email;

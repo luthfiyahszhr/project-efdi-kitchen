@@ -75,6 +75,8 @@ interface BackendProduct {
   foto_url: string | null;
   aktif?: boolean;
   grupAddOn?: MenuAddonGroup[];
+  rata_rating?: number | null;
+  jumlah_ulasan?: number;
 }
 
 interface BackendOperationalStatus {
@@ -118,6 +120,8 @@ function mapBackendProduct(row: BackendProduct): Product {
     aktif: row.aktif ?? true,
     komposisi: [],
     grupAddOn: row.grupAddOn ?? [],
+    rataRating: row.rata_rating ?? null,
+    jumlahUlasan: row.jumlah_ulasan ?? 0,
   };
 }
 
@@ -187,6 +191,19 @@ interface AppContextValue {
     password: string;
     otpCode: string;
   }) => Promise<{ ok: boolean; error?: string; user?: UserAccount }>;
+  requestForgotPasswordOtp: (
+    email: string
+  ) => Promise<{
+    ok: boolean;
+    error?: string;
+    expiresInSeconds?: number;
+    cooldownSeconds?: number;
+  }>;
+  resetForgotPassword: (data: {
+    email: string;
+    otpCode: string;
+    password: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
   logout: (reason?: string) => void;
   simulateSessionExpired: () => void;
   resetCustomerPassword: (
@@ -626,6 +643,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       }
     },
     [orderDraft, refreshBootstrap]
+  );
+
+  const requestForgotPasswordOtp = useCallback(async (email: string) => {
+    try {
+      const result = await postApi<{
+        sent: boolean;
+        email: string;
+        expires_in_seconds: number;
+        cooldown_seconds: number;
+      }>(TsdEndpoints.auth.requestForgotPasswordOtp, {
+        email: email.trim().toLowerCase(),
+      });
+      return {
+        ok: true,
+        expiresInSeconds: result.expires_in_seconds,
+        cooldownSeconds: result.cooldown_seconds,
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        error: error instanceof Error ? error.message : 'Gagal mengirim kode OTP ke Gmail.',
+      };
+    }
+  }, []);
+
+  const resetForgotPassword = useCallback(
+    async (data: { email: string; otpCode: string; password: string }) => {
+      try {
+        await postApi(TsdEndpoints.auth.resetForgotPassword, {
+          email: data.email.trim().toLowerCase(),
+          otp_code: data.otpCode.trim(),
+          password: data.password,
+          konfirmasi_password: data.password,
+        });
+        return { ok: true };
+      } catch (error) {
+        return {
+          ok: false,
+          error: error instanceof Error ? error.message : 'Gagal mengatur ulang kata sandi.',
+        };
+      }
+    },
+    []
   );
 
   const resetCustomerPassword = useCallback(
@@ -1834,6 +1894,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       login,
       requestRegisterOtp,
       registerCustomer,
+      requestForgotPasswordOtp,
+      resetForgotPassword,
       logout,
       simulateSessionExpired,
       resetCustomerPassword,
@@ -1886,6 +1948,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       login,
       requestRegisterOtp,
       registerCustomer,
+      requestForgotPasswordOtp,
+      resetForgotPassword,
       logout,
       simulateSessionExpired,
       resetCustomerPassword,

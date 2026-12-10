@@ -6,7 +6,7 @@ import {
   OrderStatusBadge,
   PaymentStatusBadge,
 } from '../../components/ui/Badges';
-import { Button, Input } from '../../components/ui/FormControls';
+import { BackButton, Button, Input } from '../../components/ui/FormControls';
 import { useApp } from '../../context/AppContext';
 import {
   formatRupiah,
@@ -19,7 +19,7 @@ export const CheckOrderPage: React.FC = () => {
   const navigate = useNavigate();
 
   const [kodePesanan, setKodePesanan] = useState('');
-  const [noKontak, setNoKontak] = useState('');
+  const [noKontak, setNoKontak] = useState(() => currentUser?.noKontak ?? '');
   const [errorMsg, setErrorMsg] = useState('');
 
   const myOrders = useMemo(() => {
@@ -62,18 +62,24 @@ export const CheckOrderPage: React.FC = () => {
 
   return (
     <CustomerLayout>
-      <div className="animate-fade-up mx-auto max-w-4xl px-4 py-8 sm:px-6 space-y-8">
+      <div className="animate-fade-up mx-auto max-w-4xl px-4 py-8 sm:px-6 space-y-6">
+        <BackButton fallbackTo="/paket" />
         {/* Helpful list of logged-in user's orders placed first for quick access */}
         {myOrders.length > 0 && (
           <section className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-brand text-lg font-semibold text-[#1D2820]">
-                {currentUser?.role === 'Customer'
-                  ? 'Pesanan Aktif & Riwayat Anda'
-                  : 'Daftar Pesanan Terbaru (Akses Pengelola)'}
-              </h2>
-              <span className="text-xs text-[#525E54]">
-                Klik kartu pesanan untuk langsung membuka status &amp; unggah bukti
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <p className="eyebrow-label text-[#205236]">
+                  {currentUser?.role === 'Customer' ? 'Riwayat Transaksi' : 'Akses Pengelola'}
+                </p>
+                <h1 className="font-brand mt-1 text-2xl font-bold tracking-tight text-[#1D2820] sm:text-3xl">
+                  {currentUser?.role === 'Customer'
+                    ? 'Pesanan Saya'
+                    : 'Daftar Pesanan Terbaru'}
+                </h1>
+              </div>
+              <span className="inline-flex items-center rounded-full border border-[#C6D9C3] bg-[#EBF3EA] px-3 py-1 text-xs font-semibold text-[#205236] tabular-nums">
+                {myOrders.length} pesanan • Klik kartu untuk buka detail
               </span>
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -126,9 +132,15 @@ export const CheckOrderPage: React.FC = () => {
         )}
 
         <div className="card-editorial mx-auto max-w-xl rounded-2xl p-6 sm:p-8">
-          <h1 className="font-brand text-2xl font-bold tracking-tight text-[#1D2820] sm:text-3xl">
-            Cek Status Pesanan dengan Kode
-          </h1>
+          {myOrders.length > 0 ? (
+            <h2 className="font-brand text-xl font-bold tracking-tight text-[#1D2820]">
+              Cari dengan Kode Pesanan
+            </h2>
+          ) : (
+            <h1 className="font-brand text-2xl font-bold tracking-tight text-[#1D2820] sm:text-3xl">
+              Cek Status Pesanan dengan Kode
+            </h1>
+          )}
           <p className="mt-1.5 text-sm text-[#525E54]">
             Masukkan kode pesanan dan nomor kontak yang digunakan saat memesan.
           </p>

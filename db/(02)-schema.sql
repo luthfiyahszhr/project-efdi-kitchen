@@ -399,6 +399,34 @@ CREATE INDEX IX_email_otp_lookup ON dbo.email_otp (email, tujuan, dibuat_pada DE
 END;
 GO
 
+-- 1.16 ulasan_produk (ulasan terverifikasi per menu & balasan pengelola)
+IF OBJECT_ID(N'dbo.ulasan_produk', N'U') IS NULL
+BEGIN
+CREATE TABLE dbo.ulasan_produk (
+    id_ulasan     INT IDENTITY(1,1) NOT NULL,
+    id_produk     INT               NOT NULL,
+    id_pesanan    INT               NOT NULL,
+    id_pengguna   INT               NOT NULL,
+    rating        TINYINT           NOT NULL,
+    komentar      NVARCHAR(1000)    NOT NULL,
+    balasan_admin NVARCHAR(1000)    NULL,
+    dibalas_oleh  INT               NULL,
+    dibalas_pada  DATETIME2(0)      NULL,
+    tampil        BIT               NOT NULL CONSTRAINT DF_ulasan_tampil DEFAULT 1,
+    dibuat_pada   DATETIME2(0)      NOT NULL CONSTRAINT DF_ulasan_dibuat DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT PK_ulasan_produk PRIMARY KEY CLUSTERED (id_ulasan),
+    CONSTRAINT UQ_ulasan_pesanan_produk UNIQUE (id_pesanan, id_produk),
+    CONSTRAINT CK_ulasan_rating CHECK (rating BETWEEN 1 AND 5),
+    CONSTRAINT CK_ulasan_komentar CHECK (LEN(LTRIM(RTRIM(komentar))) >= 3),
+    CONSTRAINT FK_ulasan_produk FOREIGN KEY (id_produk) REFERENCES dbo.produk(id_produk) ON DELETE NO ACTION,
+    CONSTRAINT FK_ulasan_pesanan FOREIGN KEY (id_pesanan) REFERENCES dbo.pesanan(id_pesanan) ON DELETE NO ACTION,
+    CONSTRAINT FK_ulasan_pengguna FOREIGN KEY (id_pengguna) REFERENCES dbo.pengguna(id_pengguna) ON DELETE NO ACTION,
+    CONSTRAINT FK_ulasan_pembalas FOREIGN KEY (dibalas_oleh) REFERENCES dbo.pengguna(id_pengguna) ON DELETE NO ACTION
+);
+CREATE INDEX IX_ulasan_produk_list ON dbo.ulasan_produk (id_produk, tampil, dibuat_pada DESC);
+END;
+GO
+
 /* =====================================================================
    2. TABEL ADD-ON (Update Fitur Custom Menu & Resep Add-On)
    ===================================================================== */

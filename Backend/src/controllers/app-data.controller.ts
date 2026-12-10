@@ -7,6 +7,7 @@ import {
   getProductAddonMappings,
   listAddonGroups,
 } from '../services/addon.service';
+import { getRatingSummariesByProduct } from '../services/ulasan.service';
 
 const ORDER_STATUS: Record<string, string> = {
   MENUNGGU_DP: 'Menunggu DP',
@@ -64,6 +65,7 @@ export const bootstrap: RequestHandler = async (req, res, next) => {
       menuAddonsByProduct,
       productAddonMappings,
       addonGroups,
+      ratingsByProduct,
     ] = await Promise.all([
       pool.request().query(`
         SELECT p.id_produk, p.nama_paket, p.jenis_paket, p.deskripsi, p.isi_paket,
@@ -82,6 +84,7 @@ export const bootstrap: RequestHandler = async (req, res, next) => {
       getBootstrapMenuAddons(isStaff),
       isStaff ? getProductAddonMappings() : Promise.resolve(new Map()),
       isStaff ? listAddonGroups() : Promise.resolve([]),
+      getRatingSummariesByProduct(),
     ]);
 
     const compositions = new Map<number, Array<{ itemId: number; jumlahPerPorsi: number }>>();
@@ -91,20 +94,25 @@ export const bootstrap: RequestHandler = async (req, res, next) => {
       compositions.set(row.id_produk, current);
     }
 
-    const products = productsResult.recordset.map((row) => ({
-      id: row.id_produk,
-      nama: row.nama_paket,
-      jenis: row.jenis_paket,
-      ringkasanIsi: row.isi_paket,
-      deskripsi: row.deskripsi,
-      isiLengkap: String(row.isi_paket).split(/\r?\n/).filter(Boolean),
-      hargaPerPorsi: Number(row.harga_per_porsi),
-      fotoUrl: row.foto_url,
-      aktif: Boolean(row.aktif),
-      komposisi: compositions.get(row.id_produk) ?? [],
-      grupAddOn: menuAddonsByProduct.get(row.id_produk) ?? [],
-      ...(isStaff ? { produkGrupAddOn: productAddonMappings.get(row.id_produk) ?? [] } : {}),
-    }));
+    const products = productsResult.recordset.map((row) => {
+      const ratingSummary = ratingsByProduct.get(row.id_produk);
+      return {
+        id: row.id_produk,
+        nama: row.nama_paket,
+        jenis: row.jenis_paket,
+        ringkasanIsi: row.isi_paket,
+        deskripsi: row.deskripsi,
+        isiLengkap: String(row.isi_paket).split(/\r?\n/).filter(Boolean),
+        hargaPerPorsi: Number(row.harga_per_porsi),
+        fotoUrl: row.foto_url,
+        aktif: Boolean(row.aktif),
+        komposisi: compositions.get(row.id_produk) ?? [],
+        grupAddOn: menuAddonsByProduct.get(row.id_produk) ?? [],
+        rataRating: ratingSummary?.rataRating ?? null,
+        jumlahUlasan: ratingSummary?.jumlahUlasan ?? 0,
+        ...(isStaff ? { produkGrupAddOn: productAddonMappings.get(row.id_produk) ?? [] } : {}),
+      };
+    });
 
     const inventoryResult = isStaff
       ? await pool.request().query(`

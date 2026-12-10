@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle,
-  ArrowLeft,
   Download,
   FileText,
+  Star,
   Upload,
 } from 'lucide-react';
 import { CustomerLayout } from '../../components/layout/CustomerLayout';
@@ -15,7 +15,7 @@ import {
 } from '../../components/ui/Badges';
 import { OrderTimeline } from '../../components/ui/DataDisplay';
 import { EmptyState } from '../../components/ui/Feedback';
-import { Button } from '../../components/ui/FormControls';
+import { BackButton, Button } from '../../components/ui/FormControls';
 import { NotaModal } from '../../components/ui/NotaDocument';
 import { useApp } from '../../context/AppContext';
 import {
@@ -29,6 +29,7 @@ export const OrderStatusPage: React.FC = () => {
   const { kode } = useParams();
   const navigate = useNavigate();
   const {
+    currentUser,
     orders,
     getVerifiedPaidAmount,
     getRemainingBalance,
@@ -86,13 +87,7 @@ export const OrderStatusPage: React.FC = () => {
   return (
     <CustomerLayout>
       <div className="animate-fade-up mx-auto max-w-5xl px-4 py-8 sm:px-6 space-y-6">
-        <Link
-          to="/cek-pesanan"
-          className="inline-flex items-center gap-2 text-sm font-semibold text-[#205236] hover:underline"
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          Kembali ke Cek Pesanan
-        </Link>
+        <BackButton fallbackTo="/cek-pesanan" />
 
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -316,6 +311,19 @@ export const OrderStatusPage: React.FC = () => {
                         ))}
                       </div>
                     )}
+                    {order.statusPesanan === 'Pesanan Selesai' &&
+                      currentUser?.role === 'Customer' && (
+                        <div className="pt-1">
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/paket/${item.produkId}#ulasan`)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#C6D9C3] bg-[#EBF3EA] px-2.5 py-1 text-xs font-semibold text-[#205236] transition-colors hover:bg-[#DFECE0] cursor-pointer"
+                          >
+                            <Star className="h-3.5 w-3.5 fill-[#D99B26] text-[#D99B26]" aria-hidden="true" />
+                            Beri Ulasan Menu Ini
+                          </button>
+                        </div>
+                      )}
                   </div>
                 ))}
               </div>

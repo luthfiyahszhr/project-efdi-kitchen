@@ -28,7 +28,7 @@ export const ToastContainer: React.FC = () => {
       icon: <XCircle className="h-5 w-5 shrink-0" aria-hidden="true" />,
     },
     info: {
-      wrap: 'border-[#C5DEC1] bg-[#EEF5EC] text-[#245C3D]',
+      wrap: 'border-[#C6D9C3] bg-[#EBF3EA] text-[#205236]',
       icon: <Info className="h-5 w-5 shrink-0" aria-hidden="true" />,
     },
   };
