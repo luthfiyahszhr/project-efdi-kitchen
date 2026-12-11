@@ -70,7 +70,7 @@ export const bootstrap: RequestHandler = async (req, res, next) => {
       pool.request().query(`
         SELECT p.id_produk, p.nama_paket, p.jenis_paket, p.deskripsi, p.isi_paket,
                p.harga_per_porsi, p.aktif,
-               CASE WHEN p.foto_path IS NULL THEN NULL ELSE CONCAT('/media/produk/', p.id_produk) END AS foto_url
+               CASE WHEN p.foto_path IS NULL THEN NULL ELSE CONCAT('/media/produk/', p.id_produk, '?v=', LOWER(CONVERT(VARCHAR(32), HASHBYTES('MD5', p.foto_path), 2))) END AS foto_url
         FROM dbo.produk p
         ${isStaff ? '' : 'WHERE p.aktif = 1'}
         ORDER BY p.nama_paket, p.id_produk

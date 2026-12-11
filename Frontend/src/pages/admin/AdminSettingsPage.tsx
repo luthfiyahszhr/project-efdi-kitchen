@@ -56,12 +56,12 @@ export const AdminSettingsPage: React.FC = () => {
   return (
     <AdminLayout
       title="Pengaturan Operasional"
-      subtitle="Atur mode pemesanan, persentase DP minimum pesanan baru, dan jadwal operasional Senin–Minggu (WIB)."
+      subtitle="Atur mode pemesanan, persentase DP minimum pesanan baru, dan jadwal operasional."
     >
       {/* Live Effective Status Preview */}
       <section className="space-y-2">
         <p className="text-xs font-bold uppercase tracking-wide text-[#55645A]">
-          Status Efektif Saat Ini (Pratinjau Langsung)
+          Status Toko Saat Ini
         </p>
         <StoreStatusBanner status={previewStatus} />
       </section>
@@ -92,7 +92,7 @@ export const AdminSettingsPage: React.FC = () => {
               [
                 {
                   val: 'Otomatis',
-                  desc: 'Mengikuti jam buka & tutup Senin–Minggu WIB.',
+                  desc: 'Mengikuti jam buka & tutup Senin–Minggu.',
                 },
                 {
                   val: 'Dibuka Manual',
@@ -126,32 +126,14 @@ export const AdminSettingsPage: React.FC = () => {
 
         {/* Persentase DP Minimum (persen_dp pada dbo.pengaturan_pemesanan) */}
         <section className="card-editorial rounded-2xl p-5 sm:p-6 space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h2 className="inline-flex items-center gap-1.5 text-base font-bold text-[#1D2820]">
-                <Percent className="h-4 w-4 text-[#205236]" aria-hidden="true" />
-                Ketentuan DP Minimum Pesanan Baru
-              </h2>
-              <p className="mt-0.5 text-xs text-[#525E54]">
-                Berlaku untuk perhitungan nominal DP pada pesanan baru. Pesanan yang sudah dibuat tetap memakai snapshot nominal DP pada nota masing-masing.
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {[30, 50, 75, 100].map((pct) => (
-                <button
-                  key={pct}
-                  type="button"
-                  onClick={() => setPersenDpStr(String(pct))}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold tabular-nums transition-colors cursor-pointer ${
-                    Number(persenDpStr) === pct
-                      ? 'bg-[#205236] text-white'
-                      : 'border border-[#DFDBD0] bg-[#FBF9F5] text-[#1D2820] hover:bg-[#EBF3EA]'
-                  }`}
-                >
-                  {pct}%
-                </button>
-              ))}
-            </div>
+          <div>
+            <h2 className="inline-flex items-center gap-1.5 text-base font-bold text-[#1D2820]">
+              <Percent className="h-4 w-4 text-[#205236]" aria-hidden="true" />
+              Ketentuan DP Minimum Pesanan Baru
+            </h2>
+            <p className="mt-0.5 text-xs text-[#525E54]">
+              Berlaku untuk perhitungan nominal DP pada pesanan baru. Pesanan yang sudah dibuat tetap memakai snapshot nominal DP pada nota masing-masing.
+            </p>
           </div>
 
           <div className="max-w-xs">

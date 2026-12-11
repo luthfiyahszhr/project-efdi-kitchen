@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
-  Leaf,
   LogIn,
   LogOut,
   Menu,
@@ -28,10 +27,26 @@ export const CustomerLayout: React.FC<{ children: React.ReactNode }> = ({
   const { scrollToElement } = useSmoothScroll();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  const isLokasiActive =
+    (location.pathname === '/paket' || location.pathname === '/') &&
+    location.hash === '#lokasi-efdi';
+  const isKatalogActive =
+    (location.pathname === '/paket' ||
+      location.pathname === '/' ||
+      location.pathname.startsWith('/paket/')) &&
+    !isLokasiActive;
+  const isOrdersActive =
+    location.pathname === '/cek-pesanan' ||
+    location.pathname.startsWith('/pesanan/');
+
   const handleLokasiClick = () => {
     setMobileMenuOpen(false);
     if (location.pathname === '/paket' || location.pathname === '/') {
-      scrollToElement(document.getElementById('lokasi-efdi'), -72);
+      if (location.hash !== '#lokasi-efdi') {
+        navigate('/paket#lokasi-efdi', { replace: true });
+      } else {
+        scrollToElement(document.getElementById('lokasi-efdi'), -72);
+      }
     } else {
       navigate('/paket#lokasi-efdi');
     }
@@ -61,16 +76,11 @@ export const CustomerLayout: React.FC<{ children: React.ReactNode }> = ({
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
           <Link
             to="/paket"
-            className="group flex items-center gap-2.5 rounded-lg py-1 focus-visible:outline-2 focus-visible:outline-[#FBF9F5]"
+            className="group flex items-center rounded-lg py-1 focus-visible:outline-2 focus-visible:outline-[#FBF9F5]"
           >
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FBF9F5] text-[#205236] shadow-2xs transition-transform duration-200 group-hover:scale-[1.03]">
-              <Leaf className="h-4.5 w-4.5" aria-hidden="true" />
+            <span className="font-brand block text-xl font-bold tracking-tight text-[#FBF9F5]">
+              Efdi Kitchen
             </span>
-            <div className="leading-tight">
-              <span className="font-brand block text-xl font-bold tracking-tight text-[#FBF9F5]">
-                Efdi Kitchen
-              </span>
-            </div>
           </Link>
 
           {/* Desktop nav */}
@@ -78,16 +88,16 @@ export const CustomerLayout: React.FC<{ children: React.ReactNode }> = ({
             aria-label="Navigasi Pelanggan"
             className="hidden items-center gap-1.5 md:flex"
           >
-            <NavLink to="/paket" className={navLinkClass}>
+            <NavLink to="/paket" className={() => navLinkClass({ isActive: isKatalogActive })}>
               Katalog
             </NavLink>
-            <NavLink to="/cek-pesanan" className={navLinkClass}>
+            <NavLink to="/cek-pesanan" className={() => navLinkClass({ isActive: isOrdersActive })}>
               {ordersNavLabel}
             </NavLink>
             <button
               type="button"
               onClick={handleLokasiClick}
-              className="inline-flex cursor-pointer items-center rounded-[10px] px-3.5 py-2 text-sm font-semibold text-[#D5E6D3] transition-colors duration-150 hover:bg-white/10 hover:text-[#FBF9F5]"
+              className={`cursor-pointer ${navLinkClass({ isActive: isLokasiActive })}`}
             >
               Lokasi
             </button>
@@ -212,14 +222,14 @@ export const CustomerLayout: React.FC<{ children: React.ReactNode }> = ({
             <nav className="flex flex-col gap-1" aria-label="Menu Mobile">
               <NavLink
                 to="/paket"
-                className={navLinkClass}
+                className={() => navLinkClass({ isActive: isKatalogActive })}
                 onClick={() => setMobileMenuOpen(false)}
               >
                 Katalog
               </NavLink>
               <NavLink
                 to="/cek-pesanan"
-                className={navLinkClass}
+                className={() => navLinkClass({ isActive: isOrdersActive })}
                 onClick={() => setMobileMenuOpen(false)}
               >
                 {ordersNavLabel}
@@ -227,7 +237,7 @@ export const CustomerLayout: React.FC<{ children: React.ReactNode }> = ({
               <button
                 type="button"
                 onClick={handleLokasiClick}
-                className="inline-flex cursor-pointer items-center rounded-[10px] px-3.5 py-2 text-left text-sm font-semibold text-[#D5E6D3] transition-colors duration-150 hover:bg-white/10 hover:text-[#FBF9F5]"
+                className={`cursor-pointer text-left ${navLinkClass({ isActive: isLokasiActive })}`}
               >
                 Lokasi
               </button>
@@ -310,14 +320,9 @@ export const CustomerLayout: React.FC<{ children: React.ReactNode }> = ({
       <footer className="mt-16 border-t border-[#173D28] bg-[#205236] py-10 text-[#FBF9F5] no-print">
         <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-8 px-4 sm:px-6 lg:flex-row lg:items-center">
           <div className="space-y-1.5">
-            <div className="flex items-center gap-2">
-              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#FBF9F5] text-[#205236]">
-                <Leaf className="h-3.5 w-3.5" aria-hidden="true" />
-              </span>
-              <p className="font-brand text-lg font-bold text-[#FBF9F5]">
-                Efdi Kitchen
-              </p>
-            </div>
+            <p className="font-brand text-lg font-bold text-[#FBF9F5]">
+              Efdi Kitchen
+            </p>
             <p className="max-w-md text-xs leading-relaxed text-[#D5E6D3]">
               Dapur katering masakan rumahan Indonesia — pemesanan terjadwal,
               nota digital otomatis, dan pemantauan tahapan produksi hingga siap

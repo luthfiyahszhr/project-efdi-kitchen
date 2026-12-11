@@ -101,7 +101,7 @@ export const AdminReportsPage: React.FC = () => {
   return (
     <AdminLayout
       title="Rekap Laporan Transaksi"
-      subtitle="Ringkasan baca-saja penjualan, penerimaan pembayaran terverifikasi, dan piutang (tanpa tanggal masa depan)."
+      subtitle="Ringkasan Laporan Penjualan."
     >
       {/* Period Selector */}
       <section className="rounded-2xl border border-[#DCE5DA] bg-white p-5">

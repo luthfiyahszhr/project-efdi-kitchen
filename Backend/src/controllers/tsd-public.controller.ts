@@ -54,7 +54,7 @@ export const catalogSearch = endpoint(async (req) => {
   const [result, addonsByProduct, ratingsByProduct] = await Promise.all([
     query.query(`
       SELECT id_produk, nama_paket, jenis_paket, deskripsi, isi_paket, harga_per_porsi,
-             CASE WHEN foto_path IS NULL THEN NULL ELSE CONCAT('/media/produk/', id_produk) END AS foto_url
+             CASE WHEN foto_path IS NULL THEN NULL ELSE CONCAT('/media/produk/', id_produk, '?v=', LOWER(CONVERT(VARCHAR(32), HASHBYTES('MD5', foto_path), 2))) END AS foto_url
       FROM dbo.produk
       WHERE ${conditions.join(' AND ')}
       ORDER BY nama_paket
@@ -91,7 +91,7 @@ export const catalogDetail = endpoint(async (req) => {
       .input('id', sql.Int, id)
       .query(`
         SELECT id_produk, nama_paket, jenis_paket, deskripsi, isi_paket, harga_per_porsi,
-               CASE WHEN foto_path IS NULL THEN NULL ELSE CONCAT('/media/produk/', id_produk) END AS foto_url,
+               CASE WHEN foto_path IS NULL THEN NULL ELSE CONCAT('/media/produk/', id_produk, '?v=', LOWER(CONVERT(VARCHAR(32), HASHBYTES('MD5', foto_path), 2))) END AS foto_url,
                aktif
         FROM dbo.produk
         WHERE id_produk = @id AND aktif = 1
@@ -378,7 +378,11 @@ export const serveProductImage: RequestHandler = async (req, res, next) => {
     if (typeof storedKey !== 'string' || !storedKey) throw new AppError('ERR-CAT-04', 404);
 
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-    res.setHeader('Cache-Control', 'public, max-age=3600');
+    const hasVersion = typeof req.query.v === 'string' && req.query.v.length > 0;
+    res.setHeader(
+      'Cache-Control',
+      hasVersion ? 'public, max-age=31536000, immutable' : 'no-cache'
+    );
 
     try {
       const { stream, contentType, contentLength } = await getPhotoStream(storedKey);

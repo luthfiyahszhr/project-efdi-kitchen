@@ -475,7 +475,7 @@ export const OrderFormPage: React.FC = () => {
                   onChange={(e) => {
                     if (!isPhoneLocked) setNoKontak(e.target.value);
                   }}
-                  placeholder="Contoh: 081234567890 atau +62812..."
+                  placeholder="Nomor kontak pemesan"
                   helper={
                     isPhoneLocked
                       ? 'Otomatis dari akun terdaftar'

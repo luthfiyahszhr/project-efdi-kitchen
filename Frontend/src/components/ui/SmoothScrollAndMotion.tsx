@@ -73,6 +73,7 @@ export const SmoothScrollProvider: React.FC<{ children: React.ReactNode }> = ({
     if (!target) return;
     const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (lenisRef.current && !prefersReduced) {
+      lenisRef.current.resize();
       lenisRef.current.scrollTo(target, { offset, duration: 0.9 });
     } else {
       target.scrollIntoView({

@@ -261,9 +261,14 @@ export const DatePicker: React.FC<DatePickerProps> = ({
   </FieldWrapper>
 );
 
-interface TimePickerProps extends React.InputHTMLAttributes<HTMLInputElement> {
+const HOURS_24 = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
+const MINUTES_60 = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
+
+interface TimePickerProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> {
   id: string;
   label: string;
+  value?: string;
+  onChange?: (e: React.ChangeEvent<HTMLInputElement>) => void;
   error?: string;
   helper?: string;
 }
@@ -271,36 +276,88 @@ interface TimePickerProps extends React.InputHTMLAttributes<HTMLInputElement> {
 export const TimePicker: React.FC<TimePickerProps> = ({
   id,
   label,
+  value = '12:00',
+  onChange,
   required,
+  disabled,
   error,
   helper,
   className = '',
-  ...rest
-}) => (
-  <FieldWrapper
-    id={id}
-    label={label}
-    required={required}
-    error={error}
-    helper={helper}
-  >
-    <div className="relative">
-      <Clock
-        className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#55645A]"
-        aria-hidden="true"
-      />
-      <input
-        id={id}
-        type="time"
-        required={required}
-        aria-invalid={Boolean(error)}
-        aria-describedby={getDescribedBy(id, error, helper)}
-        className={`min-h-[44px] pl-10 pr-3.5 py-2.5 ${baseFieldCls} ${fieldStateCls(error)} ${className}`}
-        {...rest}
-      />
-    </div>
-  </FieldWrapper>
-);
+}) => {
+  const [rawHour = '12', rawMinute = '00'] = value.split(':');
+  const hour = HOURS_24.includes(rawHour) ? rawHour : '12';
+  const minute = MINUTES_60.includes(rawMinute) ? rawMinute : '00';
+  const describedBy = getDescribedBy(id, error, helper);
+
+  const emitChange = (nextHour: string, nextMinute: string) => {
+    if (!onChange) return;
+    const nextValue = `${nextHour}:${nextMinute}`;
+    onChange({
+      target: { value: nextValue },
+      currentTarget: { value: nextValue },
+    } as React.ChangeEvent<HTMLInputElement>);
+  };
+
+  return (
+    <FieldWrapper
+      id={id}
+      label={label}
+      required={required}
+      error={error}
+      helper={helper}
+    >
+      <div
+        className={`relative flex min-h-[44px] items-center pl-10 pr-3.5 ${baseFieldCls} ${
+          error
+            ? 'border-[#B42318] focus-within:border-[#B42318] focus-within:ring-2 focus-within:ring-[#B42318]/15'
+            : 'border-[#CFC9BC] hover:border-[#B8B1A2] focus-within:border-[#205236] focus-within:ring-2 focus-within:ring-[#205236]/15'
+        } ${disabled ? 'bg-[#F4F2EC] text-[#525E54]' : ''} ${className}`}
+      >
+        <Clock
+          className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#55645A]"
+          aria-hidden="true"
+        />
+        <select
+          id={id}
+          aria-label={`${label} (Jam)`}
+          aria-invalid={Boolean(error)}
+          aria-describedby={describedBy}
+          disabled={disabled}
+          value={hour}
+          onChange={(e) => emitChange(e.target.value, minute)}
+          className="cursor-pointer bg-transparent py-2 text-sm font-medium text-[#1D2820] tabular-nums focus:outline-none disabled:cursor-not-allowed"
+        >
+          {HOURS_24.map((h) => (
+            <option key={h} value={h}>
+              {h}
+            </option>
+          ))}
+        </select>
+        <span className="mx-1.5 font-semibold text-[#525E54]" aria-hidden="true">
+          :
+        </span>
+        <select
+          aria-label={`${label} (Menit)`}
+          aria-invalid={Boolean(error)}
+          aria-describedby={describedBy}
+          disabled={disabled}
+          value={minute}
+          onChange={(e) => emitChange(hour, e.target.value)}
+          className="cursor-pointer bg-transparent py-2 text-sm font-medium text-[#1D2820] tabular-nums focus:outline-none disabled:cursor-not-allowed"
+        >
+          {MINUTES_60.map((m) => (
+            <option key={m} value={m}>
+              {m}
+            </option>
+          ))}
+        </select>
+        <span className="ml-auto text-xs font-medium text-[#525E54]">
+          24 jam
+        </span>
+      </div>
+    </FieldWrapper>
+  );
+};
 
 interface BackButtonProps {
   fallbackTo?: string;

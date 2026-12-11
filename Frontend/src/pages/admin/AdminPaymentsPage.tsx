@@ -192,8 +192,8 @@ export const AdminPaymentsPage: React.FC = () => {
 
   return (
     <AdminLayout
-      title="Verifikasi Pembayaran Manual"
-      subtitle="Cocokkan bukti unggahan pelanggan dengan mutasi dana masuk secara manual."
+      title="Verifikasi Pembayaran"
+      subtitle="Verifikasi pembayaran customer."
     >
       {/* Manual Matching Banner */}
       <div className="flex items-start gap-3 rounded-2xl border border-[#C5DEC1] bg-[#EEF5EC] p-4 text-sm text-[#243128]">
