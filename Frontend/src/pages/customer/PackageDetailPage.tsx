@@ -2,11 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import {
-  Calculator,
   CheckCircle2,
-  ChefHat,
   Layers,
-  Percent,
   ShoppingBag,
 } from 'lucide-react';
 import { CustomerLayout } from '../../components/layout/CustomerLayout';
@@ -50,7 +47,6 @@ export const PackageDetailPage: React.FC = () => {
     setOrderDraft,
   } = useApp();
 
-  const [simulasiPorsi, setSimulasiPorsi] = useState<string>('20');
   const [loadedProductId, setLoadedProductId] = useState<number | null>(null);
   const [customAddonMap, setCustomAddonMap] = useState<Record<number, number[]>>({});
 
@@ -132,10 +128,8 @@ export const PackageDetailPage: React.FC = () => {
     }));
   };
 
-  const parsedPorsi = Math.max(1, Math.floor(Number(simulasiPorsi) || 1));
+  const defaultPorsi = 20;
   const hargaEfektifPerPorsi = product ? product.hargaPerPorsi + addonPricePerPorsi : 0;
-  const estimasiTotal = hargaEfektifPerPorsi * parsedPorsi;
-  const estimasiDp = Math.ceil(estimasiTotal * (persenDp / 100));
 
   const handleOrder = () => {
     if (!product || !effectiveStoreStatus.isOpen) return;
@@ -154,14 +148,14 @@ export const PackageDetailPage: React.FC = () => {
       matchIndex >= 0
         ? existingItems.map((it, idx) =>
             idx === matchIndex
-              ? { ...it, jumlahPorsi: parsedPorsi, opsiAddonIds: normalizedAddons }
+              ? { ...it, jumlahPorsi: defaultPorsi, opsiAddonIds: normalizedAddons }
               : it
           )
         : [
             ...existingItems,
             {
               produkId: product.id,
-              jumlahPorsi: parsedPorsi,
+              jumlahPorsi: defaultPorsi,
               opsiAddonIds: normalizedAddons,
             },
           ];
@@ -224,7 +218,7 @@ export const PackageDetailPage: React.FC = () => {
         )}
 
         <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:gap-8">
-          {/* Kolom kiri: media + komposisi + info pemesanan */}
+          {/* Kolom kiri: media + komposisi */}
           <div className="space-y-5 lg:col-span-5 lg:sticky lg:top-24 lg:self-start">
             <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-[#DFDBD0] bg-[#F4F2EC]">
               <ProductPhoto
@@ -244,15 +238,6 @@ export const PackageDetailPage: React.FC = () => {
                 items={product.isiLengkap}
                 compact={singleCompositionDuplicate}
               />
-            </div>
-
-            <div className="hidden grid-cols-1 gap-2.5 rounded-2xl border border-[#DFDBD0] bg-[#F4F2EC]/70 p-4 lg:grid">
-              <InfoRow icon={<Percent className="h-4 w-4" aria-hidden="true" />}>
-                DP minimum <strong className="tabular-nums">{persenDp}%</strong> dari total tagihan
-              </InfoRow>
-              <InfoRow icon={<ChefHat className="h-4 w-4" aria-hidden="true" />}>
-                Dibuat fresh sesuai pesanan
-              </InfoRow>
             </div>
           </div>
 
@@ -407,78 +392,6 @@ export const PackageDetailPage: React.FC = () => {
               </div>
             )}
 
-            {/* Simulasi Porsi & Estimasi DP */}
-            <div className="space-y-4 rounded-2xl border border-[#DFDBD0] bg-[#F4F2EC]/80 p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[#1D2820]">
-                  <Calculator className="h-4 w-4 text-[#205236]" aria-hidden="true" />
-                  Simulasi Porsi &amp; Estimasi DP
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {[15, 25, 50, 100].map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setSimulasiPorsi(String(preset))}
-                      className={`rounded-lg px-2.5 py-1 text-xs font-semibold tabular-nums transition-colors cursor-pointer ${
-                        parsedPorsi === preset
-                          ? 'bg-[#205236] text-white'
-                          : 'border border-[#CFC9BC] bg-white text-[#1D2820] hover:bg-[#EBF3EA]'
-                      }`}
-                    >
-                      {preset}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:items-end">
-                <div>
-                  <label
-                    htmlFor="simulasi-porsi"
-                    className="block text-xs font-semibold text-[#1D2820]"
-                  >
-                    Jumlah Porsi Rencana
-                  </label>
-                  <input
-                    id="simulasi-porsi"
-                    type="number"
-                    min={1}
-                    step={1}
-                    value={simulasiPorsi}
-                    onChange={(e) => setSimulasiPorsi(e.target.value)}
-                    className="mt-1 min-h-[44px] w-full rounded-[10px] border border-[#CFC9BC] bg-white px-3 text-sm font-semibold text-[#1D2820] tabular-nums focus:border-[#205236] focus:outline-none focus:ring-2 focus:ring-[#205236]/15"
-                  />
-                </div>
-                <div className="grid grid-cols-2 divide-x divide-[#DFDBD0] rounded-xl border border-[#DFDBD0] bg-white">
-                  <div className="px-3.5 py-2.5">
-                    <p className="whitespace-nowrap text-xs text-[#525E54]">Estimasi Total</p>
-                    <p className="mt-0.5 whitespace-nowrap text-sm font-bold text-[#1D2820] tabular-price">
-                      {formatRupiah(estimasiTotal)}
-                    </p>
-                  </div>
-                  <div className="px-3.5 py-2.5">
-                    <p className="whitespace-nowrap text-xs font-semibold text-[#205236] tabular-nums">
-                      DP Minimum ({persenDp}%)
-                    </p>
-                    <p className="mt-0.5 whitespace-nowrap text-sm font-bold text-[#205236] tabular-price">
-                      {formatRupiah(estimasiDp)}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Info pemesanan untuk mobile */}
-            <div className="grid grid-cols-1 gap-2.5 rounded-2xl border border-[#DFDBD0] bg-[#F4F2EC]/70 p-4 lg:hidden">
-              <InfoRow icon={<Percent className="h-4 w-4" aria-hidden="true" />}>
-                DP minimum <strong className="tabular-nums">{persenDp}%</strong> dari total tagihan
-              </InfoRow>
-              <InfoRow icon={<ChefHat className="h-4 w-4" aria-hidden="true" />}>
-                Dibuat fresh sesuai pesanan
-              </InfoRow>
-            </div>
-
             {/* Desktop CTA */}
             <div className="hidden md:block">
               <Button
@@ -488,7 +401,7 @@ export const PackageDetailPage: React.FC = () => {
                 className="w-full"
               >
                 <ShoppingBag className="h-4 w-4" aria-hidden="true" />
-                Pesan Paket Ini ({parsedPorsi} Porsi)
+                Pesan Paket Ini
               </Button>
               {!storeOpen && (
                 <p className="mt-2 text-xs font-medium text-[#855800]">
@@ -514,12 +427,12 @@ export const PackageDetailPage: React.FC = () => {
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs text-[#525E54] tabular-nums">
-              Estimasi {parsedPorsi} porsi (DP {persenDp}%)
+              Harga per porsi (DP {persenDp}%)
             </p>
             <p className="truncate text-base font-bold text-[#205236] tabular-price">
-              {formatRupiah(estimasiTotal)}{' '}
-              <span className="text-xs font-semibold text-[#525E54] tabular-price">
-                / DP {formatRupiah(estimasiDp)}
+              {formatRupiah(hargaEfektifPerPorsi)}{' '}
+              <span className="text-xs font-semibold text-[#525E54]">
+                / porsi
               </span>
             </p>
           </div>
@@ -563,16 +476,4 @@ const CompositionBlock: React.FC<{ items: string[]; compact: boolean }> = ({
       </ul>
     )}
   </>
-);
-
-const InfoRow: React.FC<{ icon: React.ReactNode; children: React.ReactNode }> = ({
-  icon,
-  children,
-}) => (
-  <p className="flex items-center gap-2.5 text-[13px] text-[#525E54]">
-    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white text-[#205236]">
-      {icon}
-    </span>
-    <span>{children}</span>
-  </p>
 );

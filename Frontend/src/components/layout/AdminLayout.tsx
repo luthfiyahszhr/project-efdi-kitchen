@@ -8,7 +8,6 @@ import {
   CreditCard,
   ExternalLink,
   LayoutDashboard,
-  Leaf,
   LogOut,
   Menu,
   Package,
@@ -77,8 +76,8 @@ export const AdminLayout: React.FC<{
             className={({ isActive }) =>
               `flex items-center justify-between gap-2 rounded-[10px] px-3.5 py-2.5 text-sm font-semibold transition-colors ${
                 isActive
-                  ? 'bg-[#205236] text-white'
-                  : 'text-[#1D2820] hover:bg-[#EBF3EA]'
+                  ? 'bg-white text-[#205236] shadow-2xs'
+                  : 'text-white/85 hover:bg-white/10 hover:text-white'
               }`
             }
           >
@@ -95,11 +94,11 @@ export const AdminLayout: React.FC<{
         );
       })}
 
-      <div className="pt-2 mt-2 border-t border-[#EEF2EC]">
+      <div className="pt-2 mt-2 border-t border-white/15">
         <Link
           to="/paket"
           onClick={onSelect}
-          className="flex items-center justify-between gap-2 rounded-[10px] border border-[#DCE5DA] bg-[#F5F7F4] px-3.5 py-2.5 text-xs font-semibold text-[#243128] transition-colors hover:bg-[#EEF5EC]"
+          className="flex items-center justify-between gap-2 rounded-[10px] border border-white/20 bg-white/10 px-3.5 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-white/15"
         >
           <span>Lihat Katalog Pelanggan</span>
           <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -117,16 +116,13 @@ export const AdminLayout: React.FC<{
         Lewati ke konten utama
       </a>
       {/* Desktop Sidebar (Sticky, does not scroll with page) */}
-      <aside className="hidden w-64 shrink-0 flex-col border-r border-[#DCE5DA] bg-white lg:sticky lg:top-0 lg:flex lg:h-screen no-print">
-        <div className="flex h-16 shrink-0 items-center gap-2.5 border-b border-[#EEF2EC] px-5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#205236] text-white">
-            <Leaf className="h-4 w-4" aria-hidden="true" />
-          </span>
+      <aside className="hidden w-64 shrink-0 flex-col border-r border-[#173D28] bg-[#205236] text-white lg:sticky lg:top-0 lg:flex lg:h-screen no-print">
+        <div className="flex h-16 shrink-0 items-center border-b border-white/15 px-5">
           <div>
-            <p className="font-brand text-base font-bold text-[#205236]">
+            <p className="font-brand text-base font-bold text-white">
               Efdi Kitchen
             </p>
-            <p className="text-xs font-medium text-[#525E54]">
+            <p className="text-xs font-medium text-white/75">
               Operasional ({currentUser?.role})
             </p>
           </div>
@@ -142,26 +138,21 @@ export const AdminLayout: React.FC<{
             className="fixed inset-0 bg-[#18221B]/40 backdrop-blur-[2px]"
             onClick={() => setDrawerOpen(false)}
           />
-          <aside className="animate-fade-up relative z-10 flex w-72 max-w-[85vw] flex-col bg-white shadow-xl">
-            <div className="flex h-16 items-center justify-between border-b border-[#EEF2EC] px-4">
-              <div className="flex items-center gap-2">
-                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#245C3D] text-white">
-                  <Leaf className="h-4 w-4" aria-hidden="true" />
-                </span>
-                <div>
-                  <p className="font-brand text-base font-bold text-[#245C3D]">
-                    Efdi Kitchen
-                  </p>
-                  <p className="text-xs text-[#55645A]">
-                    {currentUser?.role}
-                  </p>
-                </div>
+          <aside className="animate-fade-up relative z-10 flex w-72 max-w-[85vw] flex-col bg-[#205236] text-white shadow-xl">
+            <div className="flex h-16 items-center justify-between border-b border-white/15 px-4">
+              <div>
+                <p className="font-brand text-base font-bold text-white">
+                  Efdi Kitchen
+                </p>
+                <p className="text-xs text-white/75">
+                  {currentUser?.role}
+                </p>
               </div>
               <button
                 type="button"
                 aria-label="Tutup navigasi"
                 onClick={() => setDrawerOpen(false)}
-                className="inline-flex h-10 w-10 items-center justify-center rounded-lg hover:bg-[#F5F7F4]"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-white hover:bg-white/10"
               >
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>
@@ -173,22 +164,22 @@ export const AdminLayout: React.FC<{
 
       {/* Main Content */}
       <div className="flex min-h-screen min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-[#DCE5DA] bg-white px-4 sm:px-6 no-print">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-[#173D28] bg-[#205236] px-4 text-white sm:px-6 no-print">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               aria-label="Buka menu navigasi"
               onClick={() => setDrawerOpen(true)}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[#DCE5DA] text-[#243128] lg:hidden cursor-pointer"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-white/25 text-white hover:bg-white/10 lg:hidden cursor-pointer"
             >
               <Menu className="h-5 w-5" aria-hidden="true" />
             </button>
             <div className="min-w-0">
-              <h1 className="truncate text-base font-bold text-[#243128] sm:text-lg">
+              <h1 className="truncate text-base font-bold text-white sm:text-lg">
                 {title}
               </h1>
               {subtitle && (
-                <p className="hidden truncate text-xs text-[#55645A] sm:block">
+                <p className="hidden truncate text-xs text-white/80 sm:block">
                   {subtitle}
                 </p>
               )}
@@ -211,10 +202,10 @@ export const AdminLayout: React.FC<{
               {effectiveStoreStatus.isOpen ? 'Toko Buka' : 'Toko Tutup'}
             </span>
             <div className="hidden text-right sm:block">
-              <p className="text-xs font-semibold text-[#243128]">
+              <p className="text-xs font-semibold text-white">
                 {currentUser?.namaLengkap}
               </p>
-              <p className="text-xs text-[#55645A]">{currentUser?.role}</p>
+              <p className="text-xs text-white/75">{currentUser?.role}</p>
             </div>
             <button
               type="button"
@@ -222,7 +213,7 @@ export const AdminLayout: React.FC<{
                 logout();
                 navigate('/login');
               }}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[10px] border border-[#CBD6C8] bg-white px-3.5 text-sm font-semibold text-[#243128] hover:bg-[#F5F7F4] cursor-pointer"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[10px] border border-white/25 bg-white/10 px-3.5 text-sm font-semibold text-white hover:bg-white/20 cursor-pointer"
             >
               <LogOut className="h-4 w-4" aria-hidden="true" />
               <span>Keluar</span>

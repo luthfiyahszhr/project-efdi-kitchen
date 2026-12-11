@@ -287,23 +287,14 @@ export const OrderSummaryPage: React.FC = () => {
             <div className="rounded-xl border border-[#F3D88C] bg-[#FEF7E0]/50 p-4">
               <div className="flex items-center gap-2 text-sm font-bold text-[#243128]">
                 <QrCode className="h-4 w-4 text-[#245C3D]" aria-hidden="true" />
-                QRIS Demonstrasi (Simulasi)
+                QRIS Efdi Kitchen
               </div>
-              <div className="mt-3 flex items-center gap-4">
+              <div className="mt-3 flex items-center justify-center">
                 <div className="flex h-24 w-24 shrink-0 flex-col items-center justify-center rounded-lg border-2 border-dashed border-[#9A6700] bg-white p-2 text-center">
                   <QrCode className="h-10 w-10 text-[#9A6700]" aria-hidden="true" />
                   <span className="mt-1 text-xs font-bold uppercase text-[#9A6700]">
-                     SIMULASI
+                    SIMULASI
                   </span>
-                </div>
-                <div className="text-xs leading-relaxed text-[#55645A]">
-                  <p className="font-bold text-[#855800]">
-                    BUKAN KODE PEMBAYARAN NYATA
-                  </p>
-                  <p className="mt-1">
-                    Merchant: Efdi Kitchen (Contoh). Kode QR ini hanya ilustrasi
-                    prototipe dan tidak dapat dipindai untuk transaksi riil.
-                  </p>
                 </div>
               </div>
             </div>

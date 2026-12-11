@@ -314,46 +314,29 @@ export const AdminAuditLogPage: React.FC = () => {
     <AdminLayout
       title="Audit Log Aktivitas"
       subtitle="Catatan append-only untuk autentikasi, transaksi pesanan, pembayaran, serta perubahan katalog dan stok."
-    >
-      {/* Editorial Owner Integrity Header */}
-      <section className="rounded-2xl border border-[#DCE5DA] bg-white p-5 sm:p-6 shadow-2xs">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1.5">
-            <p className="eyebrow-label inline-flex items-center gap-1.5 text-[#245C3D]">
-              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-              PANEL INTEGRITAS OWNER
-            </p>
-            <h2 className="font-brand text-2xl font-bold tracking-tight text-[#1D2820] sm:text-[28px]">
-              Audit Log Aktivitas
-            </h2>
-            <p className="max-w-2xl text-sm leading-relaxed text-[#525E54]">
-              Catatan append-only untuk autentikasi, transaksi pesanan, pembayaran,
-              serta perubahan katalog dan stok.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-center">
-            <span className="inline-flex items-center gap-2 rounded-full border border-[#C6D9C3] bg-[#EBF3EA] px-4 py-2 text-xs font-semibold text-[#205236] tabular-nums">
-              <span
-                className="h-2 w-2 rounded-full bg-[#205236]"
-                aria-hidden="true"
-              />
-              Total tercatat: <strong className="font-bold">{logs.length}</strong> log
-            </span>
-            <Button
-              variant="outline"
-              size="sm"
-              loading={isLoading}
-              disabled={isLoading}
-              onClick={handleRefresh}
-              aria-label="Muat ulang audit log"
-            >
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-              Segarkan
-            </Button>
-          </div>
+      actions={
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="inline-flex items-center gap-2 rounded-full border border-[#C6D9C3] bg-[#EBF3EA] px-3.5 py-2 text-xs font-semibold text-[#205236] tabular-nums">
+            <span
+              className="h-2 w-2 rounded-full bg-[#205236]"
+              aria-hidden="true"
+            />
+            Total tercatat: <strong className="font-bold">{logs.length}</strong> log
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            loading={isLoading}
+            disabled={isLoading}
+            onClick={handleRefresh}
+            aria-label="Muat ulang audit log"
+          >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            Segarkan
+          </Button>
         </div>
-      </section>
+      }
+    >
 
       {/* Structured Filter Card */}
       <section className="rounded-2xl border border-[#DCE5DA] bg-white p-5 sm:p-6 shadow-2xs">

@@ -23,7 +23,7 @@ import type { JenisPaket, Product } from '../../types/domain';
 gsap.registerPlugin(ScrollTrigger);
 
 type PriceRange = 'semua' | 'dibawah-25' | '25-35' | 'diatas-35';
-type SortOption = 'unggulan' | 'nama-asc' | 'harga-asc' | 'harga-desc';
+type SortOption = 'nama-asc' | 'harga-asc' | 'harga-desc';
 
 const PAGE_SIZE = 9;
 
@@ -35,7 +35,6 @@ const PRICE_OPTIONS: { value: PriceRange; label: string }[] = [
 ];
 
 const SORT_OPTIONS: { value: SortOption; label: string }[] = [
-  { value: 'unggulan', label: 'Menu Utama Dulu' },
   { value: 'nama-asc', label: 'Nama A–Z' },
   { value: 'harga-asc', label: 'Harga Terendah' },
   { value: 'harga-desc', label: 'Harga Tertinggi' },
@@ -69,8 +68,10 @@ export const CatalogPage: React.FC = () => {
   useEffect(() => {
     if (location.hash === '#lokasi-efdi') {
       const timer = window.setTimeout(() => {
-        scrollToElement(document.getElementById('lokasi-efdi'), -72);
-      }, 80);
+        window.requestAnimationFrame(() => {
+          scrollToElement(document.getElementById('lokasi-efdi'), -72);
+        });
+      }, 140);
       return () => window.clearTimeout(timer);
     }
   }, [location.hash, scrollToElement]);
@@ -78,7 +79,7 @@ export const CatalogPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [selectedJenis, setSelectedJenis] = useState<'Semua' | JenisPaket>('Semua');
   const [priceRange, setPriceRange] = useState<PriceRange>('semua');
-  const [sortBy, setSortBy] = useState<SortOption>('unggulan');
+  const [sortBy, setSortBy] = useState<SortOption>('nama-asc');
   const [page, setPage] = useState(1);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
 
@@ -138,13 +139,6 @@ export const CatalogPage: React.FC = () => {
       if (sortBy === 'harga-desc') {
         return b.hargaPerPorsi - a.hargaPerPorsi || a.nama.localeCompare(b.nama, 'id');
       }
-      if (sortBy === 'nama-asc') {
-        return a.nama.localeCompare(b.nama, 'id');
-      }
-      const catDiff = getCategoryPriority(a.jenis) - getCategoryPriority(b.jenis);
-      if (catDiff !== 0) return catDiff;
-      const photoDiff = Number(Boolean(b.fotoUrl)) - Number(Boolean(a.fotoUrl));
-      if (photoDiff !== 0) return photoDiff;
       return a.nama.localeCompare(b.nama, 'id');
     });
   }, [activeProducts, priceRange, search, selectedJenis, sortBy]);
@@ -161,7 +155,7 @@ export const CatalogPage: React.FC = () => {
     search.trim() !== '' ||
     selectedJenis !== 'Semua' ||
     priceRange !== 'semua' ||
-    sortBy !== 'unggulan';
+    sortBy !== 'nama-asc';
 
   useLayoutEffect(() => {
     if (typeof window === 'undefined') return;
@@ -209,7 +203,7 @@ export const CatalogPage: React.FC = () => {
     setSearch('');
     setSelectedJenis('Semua');
     setPriceRange('semua');
-    setSortBy('unggulan');
+    setSortBy('nama-asc');
     setPage(1);
   };
 

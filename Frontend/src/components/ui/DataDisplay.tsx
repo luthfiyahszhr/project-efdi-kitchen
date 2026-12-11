@@ -70,7 +70,6 @@ export const PackageCard: React.FC<{
 }> = ({ product, storeOpen, index = 0, onViewDetail, onOrder }) => {
   const highlights = product.isiLengkap.slice(0, 3);
   const extraCount = Math.max(0, product.isiLengkap.length - highlights.length);
-  const addonGroupCount = product.grupAddOn?.length ?? 0;
 
   return (
     <div data-catalog-card className="h-full">
@@ -109,11 +108,6 @@ export const PackageCard: React.FC<{
               <span className="h-1.5 w-1.5 rounded-full bg-[#205236]" aria-hidden="true" />
               {product.jenis}
             </span>
-            {product.isiLengkap.length > 0 && (
-              <span className="rounded-md bg-[#1D2820]/75 px-2 py-1 text-[11px] font-medium leading-none text-[#FBF9F5] tabular-nums backdrop-blur-xs">
-                {product.isiLengkap.length} komponen
-              </span>
-            )}
           </div>
         </div>
 
@@ -150,14 +144,6 @@ export const PackageCard: React.FC<{
                   +{extraCount} lainnya
                 </span>
               )}
-            </div>
-          )}
-
-          {addonGroupCount > 0 && (
-            <div className="mt-2.5">
-              <span className="inline-flex items-center gap-1 rounded-md border border-[#C6D9C3] bg-[#EBF3EA]/75 px-2 py-0.5 text-[11px] font-semibold text-[#205236] tabular-nums">
-                {addonGroupCount} grup pilihan add-on tersedia
-              </span>
             </div>
           )}
 
