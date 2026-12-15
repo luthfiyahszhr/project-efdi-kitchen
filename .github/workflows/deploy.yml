@@ -17,8 +17,8 @@ jobs:
           key: ${{ secrets.SERVER_SSH_KEY }}
           script: |
             set -e
-            export NVM_DIR="$HOME/.nvm"
-            [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
+            export PATH="$HOME/.local/share/fnm:$HOME/.fnm:/usr/local/bin:$PATH"
+            eval "$(fnm env --shell bash)"
 
             cd /var/efdikitchen
             git pull origin main
