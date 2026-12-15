@@ -11,7 +11,7 @@ interface UserRow {
   id_pengguna: number;
   nama_lengkap: string;
   email: string;
-  role: 'Customer' | 'Admin' | 'Owner';
+  role: 'Customer' | 'Admin' | 'Owner' | 'Pegawai';
   password_hash: string;
   jumlah_gagal: number;
   terkunci_sampai: Date | null;
@@ -95,6 +95,8 @@ export const register: RequestHandler = async (req, res, next) => {
           INSERT INTO dbo.pengguna (nama_lengkap, email, no_kontak, password_hash, role)
           OUTPUT INSERTED.id_pengguna, INSERTED.role INTO @created
           VALUES (@nama, @email, @noKontak, @passwordHash, 'Customer');
+          INSERT INTO dbo.customer (id_pengguna)
+          SELECT id_pengguna FROM @created;
           SELECT * FROM @created;
         `);
       const created = inserted.recordset[0] as { id_pengguna: number; role: 'Customer' };
@@ -319,7 +321,7 @@ export const login: RequestHandler = async (req, res, next) => {
     const csrfToken = await establishSession(req, res, user.id_pengguna);
     return ok(res, {
       role: user.role,
-      redirect: user.role === 'Customer' ? '/paket' : '/admin',
+      redirect: user.role === 'Admin' || user.role === 'Owner' ? '/admin' : '/paket',
       csrf_token: csrfToken,
     });
   } catch (error) {
@@ -350,9 +352,10 @@ export const me: RequestHandler = async (req, res, next) => {
     const result = await pool.request()
       .input('id', sql.Int, req.user!.id)
       .query(`
-        SELECT id_pengguna, nama_lengkap, email, no_kontak, role, aktif
-        FROM dbo.pengguna
-        WHERE id_pengguna = @id AND aktif = 1
+        SELECT p.id_pengguna, p.nama_lengkap, p.email, p.no_kontak, p.role, p.id_cabang, c.nama_cabang, p.aktif
+        FROM dbo.pengguna p
+        LEFT JOIN dbo.cabang c ON c.id_cabang = p.id_cabang
+        WHERE p.id_pengguna = @id AND p.aktif = 1
       `);
     const user = result.recordset[0];
     if (!user) throw new AppError('ERR-AUTH-04', 401);
@@ -362,6 +365,8 @@ export const me: RequestHandler = async (req, res, next) => {
       email: user.email,
       no_kontak: user.no_kontak ?? '',
       role: user.role,
+      id_cabang: user.id_cabang ?? null,
+      nama_cabang: user.nama_cabang ?? null,
       aktif: user.aktif,
     });
   } catch (error) {

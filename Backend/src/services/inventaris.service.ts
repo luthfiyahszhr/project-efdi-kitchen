@@ -5,29 +5,41 @@ import * as logSvc from './log.service';
 
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
-export async function list() {
+export async function list(idCabang = 1) {
   const pool = await getPool();
-  const r = await pool.request().query(`
-    SELECT id_item, nama_item, tipe, satuan, stok_saat_ini, batas_minimum, aktif, diubah_pada,
-           CASE WHEN aktif = 1 AND stok_saat_ini <= batas_minimum THEN 1 ELSE 0 END AS menipis
-    FROM dbo.item_inventaris
-    ORDER BY nama_item
-  `);
+  const r = await pool.request()
+    .input('idCabang', sql.Int, idCabang)
+    .query(`
+      SELECT i.id_item, i.nama_item, i.tipe, i.satuan,
+             COALESCE(sc.stok_saat_ini, 0) AS stok_saat_ini,
+             sc.batas_minimum, i.aktif,
+             COALESCE(sc.diubah_pada, i.diubah_pada) AS diubah_pada,
+             CASE WHEN i.aktif = 1 AND sc.batas_minimum IS NOT NULL AND sc.stok_saat_ini <= sc.batas_minimum THEN 1 ELSE 0 END AS menipis
+      FROM dbo.item_inventaris i
+      LEFT JOIN dbo.stok_cabang sc ON sc.id_item = i.id_item AND sc.id_cabang = @idCabang
+      ORDER BY i.nama_item
+    `);
   return r.recordset;
 }
 
 /**
- * Set stok ke nilai absolut (stok opname). Dicatat sebagai mutasi KOREKSI.
- * Catatan: tabel ItemInventaris punya trigger UPDATE, sehingga UPDATE ... OUTPUT tidak boleh dipakai.
+ * Set stok ke nilai absolut (stok opname) pada stok_cabang. Dicatat sebagai mutasi KOREKSI.
  */
 export async function updateStock({
-  user, idItem, stokBaru, keterangan, ip,
-}: { user: AuthUser; idItem: number; stokBaru: number; keterangan: string; ip?: string }) {
+  user, idCabang = 1, idItem, stokBaru, keterangan, ip,
+}: { user: AuthUser; idCabang?: number; idItem: number; stokBaru: number; keterangan: string; ip?: string }) {
+  const targetBranch = user.role === 'Admin' ? (user.idCabang ?? 0) : idCabang;
+  if (user.role === 'Admin' && targetBranch !== idCabang) {
+    throw new AppError('ERR-AUTH-03', 403, 'Admin hanya dapat mengelola stok cabangnya sendiri');
+  }
   return withTransaction(async (trx) => {
     const r = await new sql.Request(trx)
       .input('id', sql.Int, idItem)
+      .input('idCabang', sql.Int, targetBranch)
       .query(`
-        SELECT stok_saat_ini FROM dbo.item_inventaris WITH (UPDLOCK, ROWLOCK) WHERE id_item = @id
+        SELECT sc.stok_saat_ini
+        FROM dbo.stok_cabang sc WITH (UPDLOCK, ROWLOCK)
+        WHERE sc.id_cabang = @idCabang AND sc.id_item = @id
       `);
     if (!r.recordset[0]) throw new AppError('ERR-STK-02', 404);
 
@@ -37,6 +49,7 @@ export async function updateStock({
 
     if (selisih > 0) {
       await new sql.Request(trx)
+        .input('idCabang', sql.Int, targetBranch)
         .input('id', sql.Int, idItem)
         .input('jumlah', sql.Decimal(12, 3), selisih)
         .input('sebelum', sql.Decimal(12, 3), sebelum)
@@ -44,27 +57,34 @@ export async function updateStock({
         .input('ket', sql.NVarChar(255), keterangan)
         .input('by', sql.Int, user.id)
         .query(`
-          INSERT INTO dbo.mutasi_stok (id_item, jenis, jumlah, stok_sebelum, stok_sesudah, keterangan, id_pengguna)
-          VALUES (@id, 'KOREKSI', @jumlah, @sebelum, @sesudah, @ket, @by);
+          INSERT INTO dbo.mutasi_stok (id_cabang, id_item, jenis, jumlah, stok_sebelum, stok_sesudah, keterangan, id_pengguna)
+          VALUES (@idCabang, @id, 'KOREKSI', @jumlah, @sebelum, @sesudah, @ket, @by);
 
-          UPDATE dbo.item_inventaris SET stok_saat_ini = @sesudah, diubah_pada = SYSUTCDATETIME() WHERE id_item = @id;
+          UPDATE dbo.stok_cabang SET stok_saat_ini = @sesudah, diubah_pada = SYSUTCDATETIME()
+          WHERE id_cabang = @idCabang AND id_item = @id;
         `);
 
       await logSvc.log({
         transaction: trx,
         actorId: user.id,
         aksi: 'STOK_DIKOREKSI',
-        entitas: 'ItemInventaris',
+        entitas: 'StokCabang',
         entitasId: idItem,
         dataLama: { stok_saat_ini: sebelum },
-        dataBaru: { stok_saat_ini: sesudah, keterangan },
+        dataBaru: { id_cabang: targetBranch, stok_saat_ini: sesudah, keterangan },
         ip,
       });
     }
 
     const after = await new sql.Request(trx)
       .input('id', sql.Int, idItem)
-      .query(`SELECT * FROM dbo.item_inventaris WHERE id_item = @id`);
+      .input('idCabang', sql.Int, targetBranch)
+      .query(`
+        SELECT i.id_item, i.nama_item, i.tipe, i.satuan, sc.stok_saat_ini, sc.batas_minimum, i.aktif
+        FROM dbo.item_inventaris i
+        JOIN dbo.stok_cabang sc ON sc.id_item = i.id_item AND sc.id_cabang = @idCabang
+        WHERE i.id_item = @id
+      `);
     return after.recordset[0];
   }, { actorId: user.id, ip: ip ?? null });
 }
@@ -85,13 +105,14 @@ export async function productionNeeds(kode: string) {
         JOIN dbo.komposisi_addon ka ON ka.id_opsi = dpa.id_opsi AND ka.aktif = 1
       )
       SELECT ii.id_item, ii.nama_item, ii.satuan, SUM(k.jumlah) AS total_kebutuhan,
-             ii.stok_saat_ini AS stok_tersedia,
-             CASE WHEN ii.stok_saat_ini < SUM(k.jumlah) THEN 1 ELSE 0 END AS kurang
+             COALESCE(sc.stok_saat_ini, 0) AS stok_tersedia,
+             CASE WHEN COALESCE(sc.stok_saat_ini, 0) < SUM(k.jumlah) THEN 1 ELSE 0 END AS kurang
       FROM kebutuhan k
       JOIN dbo.pesanan o ON o.id_pesanan = k.id_pesanan
       JOIN dbo.item_inventaris ii ON ii.id_item = k.id_item
+      LEFT JOIN dbo.stok_cabang sc ON sc.id_item = ii.id_item AND sc.id_cabang = o.id_cabang
       WHERE o.kode_pesanan = @kode
-      GROUP BY ii.id_item, ii.nama_item, ii.satuan, ii.stok_saat_ini
+      GROUP BY ii.id_item, ii.nama_item, ii.satuan, sc.stok_saat_ini
       ORDER BY ii.nama_item
     `);
   return r.recordset;

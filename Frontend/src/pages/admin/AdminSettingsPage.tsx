@@ -8,16 +8,44 @@ import type { DaySchedule, OperationalMode } from '../../types/domain';
 import { computeEffectiveStoreStatus } from '../../utils/format';
 
 export const AdminSettingsPage: React.FC = () => {
-  const { persenDp, operationalSettings, saveOperationalSettings } = useApp();
+  const {
+    currentUser,
+    branches,
+    persenDp,
+    operationalSettings,
+    operationalSettingsByBranch,
+    saveOperationalSettings,
+  } = useApp();
 
-  const [mode, setMode] = useState<OperationalMode>(operationalSettings.mode);
+  const isOwner = currentUser?.role === 'Owner';
+  const [selectedBranchId, setSelectedBranchId] = useState<number>(() =>
+    currentUser?.role === 'Admin' && currentUser.idCabang
+      ? currentUser.idCabang
+      : (branches[0]?.id ?? 1)
+  );
+  const activeBranchId = currentUser?.role === 'Admin' && currentUser.idCabang
+    ? currentUser.idCabang
+    : selectedBranchId;
+
+  const activeSettings = operationalSettingsByBranch[activeBranchId] ?? operationalSettings;
+
+  const [mode, setMode] = useState<OperationalMode>(activeSettings.mode);
   const [persenDpStr, setPersenDpStr] = useState<string>(() =>
-    String(operationalSettings.persenDp ?? persenDp)
+    String(activeSettings.persenDp ?? persenDp)
   );
   const [jadwal, setJadwal] = useState<DaySchedule[]>(() =>
-    operationalSettings.jadwal.map((j) => ({ ...j }))
+    activeSettings.jadwal.map((j) => ({ ...j }))
   );
   const [errorMsg, setErrorMsg] = useState('');
+
+  const handleBranchChange = (nextBranchId: number) => {
+    setSelectedBranchId(nextBranchId);
+    const nextCfg = operationalSettingsByBranch[nextBranchId] ?? operationalSettings;
+    setMode(nextCfg.mode);
+    setPersenDpStr(String(nextCfg.persenDp ?? persenDp));
+    setJadwal(nextCfg.jadwal.map((j) => ({ ...j })));
+    setErrorMsg('');
+  };
 
   const previewStatus = useMemo(
     () => computeEffectiveStoreStatus({ mode, jadwal }),
@@ -43,11 +71,14 @@ export const AdminSettingsPage: React.FC = () => {
       return;
     }
 
-    const res = await saveOperationalSettings({
-      mode,
-      persenDp: parsedPersenDp,
-      jadwal,
-    });
+    const res = await saveOperationalSettings(
+      {
+        mode,
+        persenDp: parsedPersenDp,
+        jadwal,
+      },
+      activeBranchId
+    );
     if (!res.ok) {
       setErrorMsg(res.error || 'Gagal menyimpan pengaturan.');
     }
@@ -57,6 +88,22 @@ export const AdminSettingsPage: React.FC = () => {
     <AdminLayout
       title="Pengaturan Operasional"
       subtitle="Atur mode pemesanan, persentase DP minimum pesanan baru, dan jadwal operasional."
+      actions={
+        isOwner && branches.length > 0 ? (
+          <select
+            aria-label="Pilih cabang pengaturan operasional"
+            value={activeBranchId}
+            onChange={(e) => handleBranchChange(Number(e.target.value))}
+            className="min-h-[38px] rounded-[10px] border border-white/25 bg-white/10 px-3 text-xs font-semibold text-white focus:outline-none cursor-pointer"
+          >
+            {branches.map((b) => (
+              <option key={b.id} value={b.id} className="text-[#1D2820]">
+                {b.nama}
+              </option>
+            ))}
+          </select>
+        ) : undefined
+      }
     >
       {/* Live Effective Status Preview */}
       <section className="space-y-2">

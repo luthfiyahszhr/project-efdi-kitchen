@@ -1,4 +1,4 @@
-import { getPool } from '../config/database';
+import { getPool, sql } from '../config/database';
 import { dayjs, nowWIB } from '../utils/datetime';
 import { AppError } from '../utils/errors';
 import { log } from './log.service';
@@ -27,17 +27,19 @@ function toMinutes(t: Date | string): number {
 /**
  * Fail-closed: konfigurasi kosong -> TUTUP + ERR-OPS-02 dicatat ke log.
  */
-export async function cekStatus(): Promise<StatusOperasional> {
+export async function cekStatus(idCabang = 1): Promise<StatusOperasional> {
   const pool = await getPool();
   const now = nowWIB();
 
-  const cfg = await pool.request().query(`SELECT mode, persen_dp FROM dbo.pengaturan_pemesanan WHERE id = 1`);
+  const cfg = await pool.request()
+    .input('idCabang', sql.Int, idCabang)
+    .query(`SELECT mode, persen_dp FROM dbo.pengaturan_pemesanan WHERE id = @idCabang`);
   const mode: string | undefined = cfg.recordset[0]?.mode;
   const persenDp = Number(cfg.recordset[0]?.persen_dp ?? 50);
 
   if (!mode) {
     try {
-      await log({ aksi: 'ERR-OPS-02', entitas: 'PengaturanPemesanan' });
+      await log({ aksi: 'ERR-OPS-02', entitas: 'PengaturanPemesanan', entitasId: idCabang });
     } catch (e) {
       console.error('[log ERR-OPS-02] gagal:', e);
     }
@@ -51,9 +53,12 @@ export async function cekStatus(): Promise<StatusOperasional> {
   }
 
   // OTOMATIS
-  const jadwalRes = await pool.request().query(`
-    SELECT hari, jam_buka, jam_tutup FROM dbo.jadwal_operasional WHERE aktif = 1
-  `);
+  const jadwalRes = await pool.request()
+    .input('idCabang', sql.Int, idCabang)
+    .query(`
+      SELECT hari, jam_buka, jam_tutup FROM dbo.jadwal_operasional
+      WHERE id_pengaturan = @idCabang AND aktif = 1
+    `);
   if (jadwalRes.recordset.length === 0) {
     try {
       await log({ aksi: 'ERR-OPS-02', entitas: 'JadwalOperasional' });

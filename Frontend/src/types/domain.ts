@@ -1,4 +1,4 @@
-export type Role = 'Customer' | 'Admin' | 'Owner';
+export type Role = 'Customer' | 'Admin' | 'Owner' | 'Pegawai';
 
 export type JenisPaket =
   | 'Nasi Box'
@@ -12,12 +12,15 @@ export type JenisPaket =
 
 export type OrderChannel = 'Online' | 'Datang Langsung';
 
+export type DeliveryMethod = 'Ambil Sendiri' | 'Delivery';
+
 export type OrderStatus =
   | 'Menunggu DP'
   | 'Pesanan Baru'
   | 'Mulai Dimasak'
   | 'Sedang Dipacking'
   | 'Siap Diambil'
+  | 'Sedang Dikirim'
   | 'Pesanan Selesai'
   | 'Dibatalkan';
 
@@ -37,7 +40,7 @@ export type PaymentRecordStatus =
   | 'Ditolak'
   | 'VOID';
 
-export type InventoryType = 'Bahan Baku' | 'Kemasan';
+export type InventoryType = 'Bahan Baku' | 'Kemasan' | 'Alat';
 
 export type InventoryUnit = 'kg' | 'g' | 'liter' | 'ml' | 'pcs' | 'pack';
 
@@ -54,6 +57,109 @@ export type DayName =
   | 'Sabtu'
   | 'Minggu';
 
+export interface Branch {
+  id: number;
+  kode: string;
+  nama: string;
+  kota?: string;
+  alamat: string;
+  noKontak: string;
+  aktif: boolean;
+  statusOperasional?: 'BUKA' | 'TUTUP';
+  modePemesanan?: string | null;
+  persenDp?: number;
+  jamBukaBerikutnya?: string | null;
+  tanpaJadwal?: boolean;
+}
+
+export interface Supplier {
+  id_supplier: number;
+  kode_supplier: string;
+  nama_supplier: string;
+  nama_kontak: string | null;
+  no_kontak: string | null;
+  alamat: string | null;
+  catatan: string | null;
+  aktif: boolean;
+  dibuat_pada: string;
+  diubah_pada: string;
+}
+
+export interface SupplierPurchaseItem {
+  id_detail_beli: number;
+  id_item: number;
+  nama_item: string;
+  satuan: InventoryUnit;
+  jumlah: number;
+  harga_satuan: number;
+  subtotal: number;
+}
+
+export interface SupplierPurchase {
+  id_pembelian: number;
+  nomor_pembelian: string;
+  id_cabang: number;
+  nama_cabang: string;
+  id_supplier: number;
+  kode_supplier: string;
+  nama_supplier: string;
+  tanggal_beli: string;
+  total_biaya: number;
+  catatan: string;
+  nama_pencatat: string;
+  dibuat_pada: string;
+  items: SupplierPurchaseItem[];
+}
+
+export type JabatanPegawai = 'Admin' | 'Koki' | 'Quality Control' | 'Kurir' | 'Owner';
+
+export const JABATAN_GAJI_STANDAR: Record<JabatanPegawai, number> = {
+  Admin: 4500000,
+  Koki: 3800000,
+  'Quality Control': 3200000,
+  Kurir: 2800000,
+  Owner: 0,
+};
+
+export interface Employee {
+  id_pengguna: number;
+  kode_pegawai: string;
+  nama_lengkap: string;
+  email: string;
+  no_kontak: string | null;
+  role: Role;
+  id_cabang: number | null;
+  nama_cabang: string | null;
+  jabatan: JabatanPegawai;
+  gaji_pokok: number;
+  tanggal_masuk: string;
+  no_rekening: string | null;
+  aktif: boolean;
+  dibuat_pada: string;
+}
+
+export interface PayrollRecord {
+  id_penggajian: number;
+  nomor_slip: string;
+  id_pegawai: number;
+  kode_pegawai: string;
+  nama_pegawai: string;
+  jabatan: JabatanPegawai;
+  id_cabang: number | null;
+  nama_cabang: string;
+  periode: string;
+  gaji_pokok: number;
+  tunjangan: number;
+  potongan: number;
+  total_gaji: number;
+  metode_bayar: 'TRANSFER' | 'TUNAI';
+  status: 'BELUM_DIBAYAR' | 'DIBAYAR';
+  catatan: string;
+  nama_pencatat: string;
+  dibayar_pada: string | null;
+  dibuat_pada: string;
+}
+
 export interface UserAccount {
   id: number;
   idKode: string;
@@ -63,6 +169,14 @@ export interface UserAccount {
   noKontak?: string;
   password?: string;
   role: Role;
+  idCabang?: number | null;
+  namaCabang?: string | null;
+  kodePegawai?: string | null;
+  jabatan?: string | null;
+  gajiPokok?: number | null;
+  tanggalMasuk?: string | null;
+  alamatCustomer?: string | null;
+  catatanPelanggan?: string | null;
   aktif: boolean;
   mustChangePassword?: boolean;
 }
@@ -182,6 +296,7 @@ export interface InventoryItem {
   batasMinimum: number | null;
   sudahDigunakan: boolean;
   aktif?: boolean;
+  stokCabang?: Array<{ idCabang: number; stok: number; batasMinimum: number | null }>;
 }
 
 export interface OrderItemAddonSnapshot {
@@ -210,11 +325,18 @@ export interface OrderHistoryEntry {
 export interface Order {
   id: number;
   kodePesanan: string;
+  idCabang?: number;
+  kodeCabang?: string;
+  namaCabang?: string;
+  alamatCabang?: string;
+  kontakCabang?: string;
   nomorNota: string;
   pelangganId: number | null;
   namaPelanggan: string;
   noKontak: string;
   kanal: OrderChannel;
+  metodePengambilan?: DeliveryMethod;
+  alamatPengiriman?: string;
   tanggalAcara: string; // YYYY-MM-DD
   waktuAcara: string; // HH:mm
   catatan: string;
@@ -235,6 +357,8 @@ export interface PaymentRecord {
   id: number;
   pesananId: number;
   kodePesanan: string;
+  idCabang?: number;
+  namaCabang?: string;
   jenis: PaymentType;
   metode: PaymentMethod;
   nominal: number;

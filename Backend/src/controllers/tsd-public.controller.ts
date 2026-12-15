@@ -11,6 +11,7 @@ import * as orderService from '../services/pesanan.service';
 import * as paymentService from '../services/pembayaran.service';
 import * as cancellationService from '../services/pembatalan.service';
 import * as operationalService from '../services/operasional.service';
+import * as cabangService from '../services/cabang.service';
 import * as reviewService from '../services/ulasan.service';
 import { getActiveMenuAddonsByProduct } from '../services/addon.service';
 import {
@@ -129,9 +130,32 @@ export const createProductReview = endpoint(async (req) => {
   });
 }, 201);
 
-export const operationalStatus = endpoint(async () => {
-  const result = await operationalService.cekStatus();
-  return { ...result, waktu_server: nowWIB().format() };
+export const operationalStatus = endpoint(async (req) => {
+  const idCabang = req.body?.id_cabang ? Number(req.body.id_cabang) : 1;
+  const result = await operationalService.cekStatus(idCabang);
+  return { ...result, id_cabang: idCabang, waktu_server: nowWIB().format() };
+});
+
+export const operationalBranches = endpoint(async () => {
+  const branches = await cabangService.listCabang(true);
+  const items = await Promise.all(
+    branches.map(async (b) => {
+      try {
+        const st = await operationalService.cekStatus(b.id_cabang);
+        return { ...b, ...st };
+      } catch {
+        return {
+          ...b,
+          status: 'TUTUP' as const,
+          persen_dp: 50,
+          mode_pemesanan: null,
+          jam_buka_berikutnya: null,
+          tanpa_jadwal: true,
+        };
+      }
+    }),
+  );
+  return { cabang: items, waktu_server: nowWIB().format() };
 });
 
 export const createOrder = endpoint(async (req) => {
@@ -181,14 +205,21 @@ async function findOrder(req: Request) {
     where = 'p.kode_pesanan = @kode AND p.no_kontak = @kontak AND p.id_pelanggan = @userId';
   } else {
     request.input('id', sql.Int, Number(req.body.id_pesanan));
-    where = 'p.id_pesanan = @id';
+    if (user.role === 'Admin') {
+      request.input('idCabang', sql.Int, user.idCabang ?? 0);
+      where = 'p.id_pesanan = @id AND p.id_cabang = @idCabang';
+    } else {
+      where = 'p.id_pesanan = @id';
+    }
   }
   const result = await request.query(`
-    SELECT p.id_pesanan, p.kode_pesanan, p.nama_pelanggan, p.no_kontak, p.id_pelanggan,
-           p.tanggal_acara, p.waktu_acara, p.catatan, p.kanal,
+    SELECT p.id_pesanan, p.kode_pesanan, p.id_cabang, c.kode_cabang, c.nama_cabang, c.kota, c.alamat AS alamat_cabang, c.no_kontak AS kontak_cabang,
+           p.nama_pelanggan, p.no_kontak, p.id_pelanggan,
+           p.tanggal_acara, p.waktu_acara, p.catatan, p.kanal, p.metode_pengambilan, p.alamat_pengiriman,
            p.status_pesanan, p.status_pembayaran, p.total_harga,
            n.nomor_nota, n.total_tagihan, n.nominal_dp, n.sisa_pembayaran
     FROM dbo.pesanan p
+    JOIN dbo.cabang c ON c.id_cabang = p.id_cabang
     LEFT JOIN dbo.nota_digital n ON n.id_pesanan = p.id_pesanan
     WHERE ${where}
   `);
@@ -258,6 +289,11 @@ async function orderStatusData(req: Request) {
   return {
     id_pesanan: order.id_pesanan,
     kode_pesanan: order.kode_pesanan,
+    id_cabang: order.id_cabang,
+    nama_cabang: order.nama_cabang,
+    alamat_cabang: order.alamat_cabang,
+    metode_pengambilan: order.metode_pengambilan,
+    alamat_pengiriman: order.alamat_pengiriman ?? null,
     nama_pelanggan: order.nama_pelanggan,
     tanggal_acara: dayjs.utc(order.tanggal_acara).format('YYYY-MM-DD'),
     waktu_acara: dayjs.utc(order.waktu_acara).format('HH:mm'),
@@ -306,9 +342,16 @@ async function createNotaPdf(req: Request): Promise<{ nomor_nota: string; filena
   });
 
   document.fontSize(18).text('Efdi Kitchen', { align: 'center' });
+  document.fontSize(10).text(`${order.nama_cabang} — ${order.alamat_cabang}`, { align: 'center' });
   document.moveDown().fontSize(13).text(`Nota: ${note.nomor_nota}`);
   document.fontSize(10)
+    .text(`Cabang: ${order.nama_cabang}`)
     .text(`Kode pesanan: ${order.kode_pesanan}`)
+    .text(`Metode: ${order.metode_pengambilan === 'DELIVERY' ? 'Delivery (Gratis Ongkir)' : 'Ambil Sendiri di Cabang'}`);
+  if (order.metode_pengambilan === 'DELIVERY' && order.alamat_pengiriman) {
+    document.text(`Alamat pengiriman: ${order.alamat_pengiriman}`);
+  }
+  document
     .text(`Nama pelanggan: ${order.nama_pelanggan}`)
     .text(`Tanggal acara: ${dayjs.utc(order.tanggal_acara).format('YYYY-MM-DD')} ${dayjs.utc(order.waktu_acara).format('HH:mm')} WIB`)
     .text(`Status pembayaran: ${order.status_pembayaran}`)
@@ -356,6 +399,16 @@ export const cancelOrder = endpoint(async (req) => {
     user: req.user!,
     kode,
     alasan: req.body.alasan_pembatalan,
+    ip: req.ip,
+  });
+}, 200);
+
+export const updateOrderSchedule = endpoint(async (req) => {
+  return orderService.updatePickupDate({
+    user: req.user!,
+    idPesanan: Number(req.params.id_pesanan),
+    tanggalAcara: req.body.tanggal_acara,
+    waktuAcara: req.body.waktu_acara,
     ip: req.ip,
   });
 }, 200);

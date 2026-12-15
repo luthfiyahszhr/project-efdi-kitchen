@@ -109,6 +109,21 @@ const AdminAuditLogPage = lazy(() =>
     default: m.AdminAuditLogPage,
   }))
 );
+const AdminSuppliersPage = lazy(() =>
+  import('./pages/admin/AdminSuppliersPage').then((m) => ({
+    default: m.AdminSuppliersPage,
+  }))
+);
+const AdminRestockPage = lazy(() =>
+  import('./pages/admin/AdminRestockPage').then((m) => ({
+    default: m.AdminRestockPage,
+  }))
+);
+const AdminEmployeesPage = lazy(() =>
+  import('./pages/admin/AdminEmployeesPage').then((m) => ({
+    default: m.AdminEmployeesPage,
+  }))
+);
 
 const PageLoader: React.FC = () => (
   <div
@@ -267,7 +282,7 @@ const AppRoutes: React.FC = () => (
       <Route
         path="/admin/produk"
         element={
-          <RequireAuth allowedRoles={['Admin', 'Owner']}>
+          <RequireAuth allowedRoles={['Owner']}>
             <AdminProductsPage />
           </RequireAuth>
         }
@@ -317,6 +332,30 @@ const AppRoutes: React.FC = () => (
         element={
           <RequireAuth allowedRoles={['Owner']}>
             <AdminAuditLogPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/admin/supplier"
+        element={
+          <RequireAuth allowedRoles={['Owner']}>
+            <AdminSuppliersPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/admin/pembelian-supplier"
+        element={
+          <RequireAuth allowedRoles={['Admin', 'Owner']}>
+            <AdminRestockPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/admin/pegawai"
+        element={
+          <RequireAuth allowedRoles={['Admin', 'Owner']}>
+            <AdminEmployeesPage />
           </RequireAuth>
         }
       />

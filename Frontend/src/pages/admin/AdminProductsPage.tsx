@@ -39,6 +39,7 @@ const STANDARD_JENIS_LIST: JenisPaket[] = [
 
 export const AdminProductsPage: React.FC = () => {
   const {
+    currentUser,
     products,
     addonGroups,
     inventory,
@@ -125,7 +126,8 @@ export const AdminProductsPage: React.FC = () => {
     setFotoUrl('');
     setFotoName('');
     setAktif(true);
-    setKomposisi([{ itemId: inventory[0]?.id ?? 1, jumlahPerPorsi: 1 }]);
+    const recipeInventory = inventory.filter((i) => i.tipe !== 'Alat');
+    setKomposisi([{ itemId: recipeInventory[0]?.id ?? 1, jumlahPerPorsi: 1 }]);
     setDraftAddonGroupIds([]);
     setFormError('');
     setFotoError('');
@@ -155,12 +157,13 @@ export const AdminProductsPage: React.FC = () => {
   };
 
   const addCompRow = () => {
-    const unused = inventory.find(
+    const recipeInventory = inventory.filter((i) => i.tipe !== 'Alat');
+    const unused = recipeInventory.find(
       (inv) => !komposisi.some((k) => k.itemId === inv.id)
     );
     setKomposisi((prev) => [
       ...prev,
-      { itemId: unused?.id ?? inventory[0]?.id ?? 1, jumlahPerPorsi: 1 },
+      { itemId: unused?.id ?? recipeInventory[0]?.id ?? 1, jumlahPerPorsi: 1 },
     ]);
   };
 
@@ -247,6 +250,17 @@ export const AdminProductsPage: React.FC = () => {
     setStatusFilter('semua');
     setPage(1);
   };
+
+  if (currentUser?.role !== 'Owner') {
+    return (
+      <AdminLayout title="Kelola Katalog Paket">
+        <EmptyState
+          title="Akses Terbatas untuk Owner"
+          description="Halaman Kelola Katalog Paket hanya dapat diakses oleh akun Owner."
+        />
+      </AdminLayout>
+    );
+  }
 
   return (
     <AdminLayout
@@ -649,11 +663,13 @@ export const AdminProductsPage: React.FC = () => {
                           }}
                           className="h-10 w-full rounded-lg border border-[#CBD6C8] px-2.5 text-xs"
                         >
-                          {inventory.map((inv) => (
-                            <option key={inv.id} value={inv.id}>
-                              {inv.nama} ({inv.tipe})
-                            </option>
-                          ))}
+                          {inventory
+                            .filter((inv) => inv.tipe !== 'Alat')
+                            .map((inv) => (
+                              <option key={inv.id} value={inv.id}>
+                                {inv.nama} ({inv.tipe})
+                              </option>
+                            ))}
                         </select>
                       </div>
                       <div className="flex items-center gap-2 sm:col-span-6">

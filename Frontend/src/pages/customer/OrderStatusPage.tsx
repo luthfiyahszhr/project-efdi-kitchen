@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle,
+  Calendar,
   Download,
   FileText,
   Star,
@@ -14,15 +15,18 @@ import {
   PaymentStatusBadge,
 } from '../../components/ui/Badges';
 import { OrderTimeline } from '../../components/ui/DataDisplay';
-import { EmptyState } from '../../components/ui/Feedback';
-import { BackButton, Button } from '../../components/ui/FormControls';
+import { EmptyState, Modal } from '../../components/ui/Feedback';
+import { BackButton, Button, DatePicker, TimePicker } from '../../components/ui/FormControls';
 import { NotaModal } from '../../components/ui/NotaDocument';
 import { useApp } from '../../context/AppContext';
 import {
+  addDaysIso,
   formatRupiah,
   formatTanggalIndonesia,
   formatTanggalWaktuWib,
   formatWaktuWib,
+  getTodayWibDate,
+  isAtLeastHoursFromNowWib,
 } from '../../utils/format';
 
 export const OrderStatusPage: React.FC = () => {
@@ -35,9 +39,15 @@ export const OrderStatusPage: React.FC = () => {
     getRemainingBalance,
     getOrderPayments,
     downloadNota,
+    updateOrderPickupDate,
   } = useApp();
 
   const [notaOpen, setNotaOpen] = useState(false);
+  const [editDateOpen, setEditDateOpen] = useState(false);
+  const [nextDate, setNextDate] = useState('');
+  const [nextTime, setNextTime] = useState('');
+  const [dateError, setDateError] = useState('');
+  const [isSavingDate, setIsSavingDate] = useState(false);
 
   const order = orders.find(
     (o) => o.kodePesanan.toUpperCase() === (kode ?? '').toUpperCase()
@@ -83,6 +93,50 @@ export const OrderStatusPage: React.FC = () => {
     order.totalHarga > 0
       ? Math.round((order.dpMinimumNota / order.totalHarga) * 100)
       : null;
+
+  const tomorrowWib = addDaysIso(getTodayWibDate(), 1);
+  const isBeforeProduction =
+    order.statusPesanan === 'Menunggu DP' || order.statusPesanan === 'Pesanan Baru';
+  const isOwnerOfOrder = currentUser?.role === 'Customer';
+  const hasAtLeast24Hours = isAtLeastHoursFromNowWib(
+    order.tanggalAcara,
+    order.waktuAcara,
+    24
+  );
+  const canReschedule = isOwnerOfOrder && isBeforeProduction && hasAtLeast24Hours;
+  const isLockedHMinus1 = isOwnerOfOrder && isBeforeProduction && !hasAtLeast24Hours;
+
+  const openReschedule = () => {
+    setNextDate(order.tanggalAcara);
+    setNextTime(order.waktuAcara);
+    setDateError('');
+    setEditDateOpen(true);
+  };
+
+  const handleSaveSchedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setDateError('');
+    const effectiveTime = nextTime || order.waktuAcara;
+    if (!nextDate || !isAtLeastHoursFromNowWib(nextDate, effectiveTime, 24)) {
+      setDateError('Jadwal pengambilan baru minimal 24 jam dari sekarang.');
+      return;
+    }
+    setIsSavingDate(true);
+    try {
+      const res = await updateOrderPickupDate({
+        orderId: order.id,
+        tanggalAcara: nextDate,
+        waktuAcara: nextTime || undefined,
+      });
+      if (!res.ok) {
+        setDateError(res.error || 'Gagal mengubah tanggal pengambilan.');
+        return;
+      }
+      setEditDateOpen(false);
+    } finally {
+      setIsSavingDate(false);
+    }
+  };
 
   return (
     <CustomerLayout>
@@ -275,6 +329,16 @@ export const OrderStatusPage: React.FC = () => {
                 <p className="font-semibold text-[#1D2820] tabular-nums">
                   {order.namaPelanggan} ({order.noKontak})
                 </p>
+                <p className="mt-1 text-xs font-medium text-[#205236]">
+                  {order.metodePengambilan === 'Delivery'
+                    ? 'Delivery (Gratis Ongkir)'
+                    : 'Ambil Sendiri di Cabang'}
+                </p>
+                {order.metodePengambilan === 'Delivery' && order.alamatPengiriman && (
+                  <p className="text-xs text-[#525E54]">
+                    Alamat Kirim: {order.alamatPengiriman}
+                  </p>
+                )}
               </div>
               <div>
                 <p className="text-xs text-[#525E54]">Jadwal Acara / Pengambilan</p>
@@ -282,6 +346,19 @@ export const OrderStatusPage: React.FC = () => {
                   {formatTanggalIndonesia(order.tanggalAcara, true)} •{' '}
                   {formatWaktuWib(order.waktuAcara)}
                 </p>
+                {canReschedule && (
+                  <div className="mt-2">
+                    <Button variant="outline" size="sm" onClick={openReschedule}>
+                      <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+                      Ubah Tanggal Pengambilan
+                    </Button>
+                  </div>
+                )}
+                {isLockedHMinus1 && (
+                  <p className="mt-1.5 text-[11px] font-medium text-[#9A6700]">
+                    Jadwal pengambilan kurang dari 24 jam sudah terkunci dan tidak dapat diubah.
+                  </p>
+                )}
               </div>
               <div className="border-t border-[#EFECE4] pt-3 space-y-3">
                 {order.items.map((item, idx) => (
@@ -344,6 +421,61 @@ export const OrderStatusPage: React.FC = () => {
         order={order}
         paidAmount={paidAmount}
       />
+
+      <Modal
+        open={editDateOpen}
+        onClose={() => setEditDateOpen(false)}
+        title="Ubah Tanggal Pengambilan Pesanan"
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleSaveSchedule} className="space-y-4">
+          <p className="text-xs text-[#525E54]">
+            Pilih tanggal dan waktu pengambilan baru untuk pesanan{' '}
+            <strong className="text-[#1D2820]">{order.kodePesanan}</strong>.
+          </p>
+          {dateError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-[#FECDCA] bg-[#FEF3F2] p-3 text-xs font-medium text-[#B42318]"
+            >
+              {dateError}
+            </div>
+          )}
+          <DatePicker
+            id="ubah-tanggal-acara"
+            label="Tanggal Pengambilan Baru"
+            min={tomorrowWib}
+            value={nextDate}
+            onChange={(e) => setNextDate(e.target.value)}
+            required
+          />
+          <TimePicker
+            id="ubah-waktu-acara"
+            label="Waktu Pengambilan (WIB)"
+            value={nextTime}
+            onChange={(e) => setNextTime(e.target.value)}
+            required
+          />
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setEditDateOpen(false)}
+            >
+              Batal
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              loading={isSavingDate}
+            >
+              Simpan Perubahan
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </CustomerLayout>
   );
 };

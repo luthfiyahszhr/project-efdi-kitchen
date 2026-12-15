@@ -31,15 +31,22 @@ import {
   getTodayWibDate,
 } from '../../utils/format';
 
-const NEXT_STAGE_MAP: Partial<Record<OrderStatus, OrderStatus>> = {
-  'Pesanan Baru': 'Mulai Dimasak',
-  'Mulai Dimasak': 'Sedang Dipacking',
-  'Sedang Dipacking': 'Siap Diambil',
-  'Siap Diambil': 'Pesanan Selesai',
-};
+function getNextOrderStage(order: Order): OrderStatus | undefined {
+  if (order.statusPesanan === 'Pesanan Baru') return 'Mulai Dimasak';
+  if (order.statusPesanan === 'Mulai Dimasak') return 'Sedang Dipacking';
+  if (order.statusPesanan === 'Sedang Dipacking') {
+    return order.metodePengambilan === 'Delivery' ? 'Sedang Dikirim' : 'Siap Diambil';
+  }
+  if (order.statusPesanan === 'Siap Diambil' || order.statusPesanan === 'Sedang Dikirim') {
+    return 'Pesanan Selesai';
+  }
+  return undefined;
+}
 
 export const AdminOrdersPage: React.FC = () => {
   const {
+    currentUser,
+    branches,
     orders,
     payments,
     getVerifiedPaidAmount,
@@ -51,9 +58,11 @@ export const AdminOrdersPage: React.FC = () => {
   } = useApp();
   const navigate = useNavigate();
 
+  const isOwner = currentUser?.role === 'Owner';
   const todayIso = getTodayWibDate();
   const [dateFilter, setDateFilter] = useState(todayIso);
   const [showAllDates, setShowAllDates] = useState(false);
+  const [branchFilter, setBranchFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<'Semua' | OrderStatus>(
     'Semua'
   );
@@ -70,6 +79,9 @@ export const AdminOrdersPage: React.FC = () => {
 
   const filteredOrders = useMemo(() => {
     return orders.filter((o) => {
+      if (isOwner && branchFilter !== 'ALL' && o.idCabang !== Number(branchFilter)) {
+        return false;
+      }
       if (!showAllDates && dateFilter && o.tanggalAcara !== dateFilter) {
         return false;
       }
@@ -78,7 +90,7 @@ export const AdminOrdersPage: React.FC = () => {
       }
       return true;
     });
-  }, [orders, showAllDates, dateFilter, statusFilter]);
+  }, [orders, isOwner, branchFilter, showAllDates, dateFilter, statusFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filteredOrders.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -119,7 +131,8 @@ export const AdminOrdersPage: React.FC = () => {
       order.stokSudahDipotong &&
       (order.statusPesanan === 'Mulai Dimasak' ||
         order.statusPesanan === 'Sedang Dipacking' ||
-        order.statusPesanan === 'Siap Diambil');
+        order.statusPesanan === 'Siap Diambil' ||
+        order.statusPesanan === 'Sedang Dikirim');
 
     return { pendingPayCount, verifiedPaid, willRestock };
   };
@@ -186,6 +199,7 @@ export const AdminOrdersPage: React.FC = () => {
               <option value="Mulai Dimasak">Mulai Dimasak</option>
               <option value="Sedang Dipacking">Sedang Dipacking</option>
               <option value="Siap Diambil">Siap Diambil</option>
+              <option value="Sedang Dikirim">Sedang Dikirim</option>
               <option value="Pesanan Selesai">Pesanan Selesai</option>
               <option value="Dibatalkan">Dibatalkan</option>
             </Select>
@@ -203,6 +217,24 @@ export const AdminOrdersPage: React.FC = () => {
               />
               <span>Tampilkan semua tanggal</span>
             </label>
+            {isOwner && branches.length > 0 && (
+              <Select
+                id="filter-cabang-pesanan"
+                label="Cabang"
+                value={branchFilter}
+                onChange={(e) => {
+                  setBranchFilter(e.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="ALL">Semua Cabang</option>
+                {branches.map((b) => (
+                  <option key={b.id} value={String(b.id)}>
+                    {b.nama}
+                  </option>
+                ))}
+              </Select>
+            )}
           </div>
         </div>
       </section>
@@ -248,12 +280,22 @@ export const AdminOrdersPage: React.FC = () => {
                         <p className="code-reference text-sm font-bold text-[#205236]">
                           {o.kodePesanan}
                         </p>
+                        {o.namaCabang && (
+                          <p className="text-[11px] font-semibold text-[#245C3D]">
+                            {o.namaCabang}
+                          </p>
+                        )}
                         <p className="text-sm font-semibold text-[#1D2820]">
                           {o.namaPelanggan}{' '}
                           <span className="font-normal text-xs text-[#525E54] tabular-nums">
                             ({o.noKontak})
                           </span>
                         </p>
+                        {o.metodePengambilan === 'Delivery' && (
+                          <p className="text-[11px] font-medium text-[#0369A1]">
+                            Delivery: {o.alamatPengiriman || '-'}
+                          </p>
+                        )}
                       </div>
                       <span className="rounded-full bg-[#F4F2EC] px-2.5 py-0.5 text-xs font-semibold text-[#1D2820]">
                         {o.kanal}
@@ -411,7 +453,7 @@ export const AdminOrdersPage: React.FC = () => {
         {selectedOrder && (() => {
           const paid = getVerifiedPaidAmount(selectedOrder.id);
           const remaining = getRemainingBalance(selectedOrder);
-          const nextStage = NEXT_STAGE_MAP[selectedOrder.statusPesanan];
+          const nextStage = getNextOrderStage(selectedOrder);
           const canCancel =
             selectedOrder.statusPesanan !== 'Pesanan Selesai' &&
             selectedOrder.statusPesanan !== 'Dibatalkan';

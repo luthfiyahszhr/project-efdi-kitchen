@@ -25,6 +25,8 @@ import { formatStockNumber } from '../../utils/format';
 
 export const AdminStockPage: React.FC = () => {
   const {
+    currentUser,
+    branches,
     inventory,
     searchInventoryItems,
     createInventoryItem,
@@ -32,6 +34,16 @@ export const AdminStockPage: React.FC = () => {
     setInventoryItemActive,
     mutateInventory,
   } = useApp();
+
+  const isOwner = currentUser?.role === 'Owner';
+  const [selectedBranchId, setSelectedBranchId] = useState<number>(() =>
+    currentUser?.role === 'Admin' && currentUser.idCabang
+      ? currentUser.idCabang
+      : (branches[0]?.id ?? 1)
+  );
+  const activeBranchId = currentUser?.role === 'Admin' && currentUser.idCabang
+    ? currentUser.idCabang
+    : selectedBranchId;
 
   const [activeTypeTab, setActiveTypeTab] =
     useState<InventoryType>('Bahan Baku');
@@ -79,6 +91,7 @@ export const AdminStockPage: React.FC = () => {
     const timer = window.setTimeout(() => {
       setIsSearching(true);
       void searchInventoryItems({
+        idCabang: activeBranchId,
         kataKunci: searchKeyword.trim(),
         aktif: statusFilter === 'aktif',
         page: 1,
@@ -103,7 +116,7 @@ export const AdminStockPage: React.FC = () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [inventory, searchInventoryItems, searchKeyword, statusFilter]);
+  }, [activeBranchId, inventory, searchInventoryItems, searchKeyword, statusFilter]);
 
   const sourceItems: SearchedInventoryItem[] = useMemo(() => {
     if (searchedItems !== null) return searchedItems;
@@ -111,8 +124,16 @@ export const AdminStockPage: React.FC = () => {
     const q = searchKeyword.trim().toLowerCase();
     return inventory
       .filter((i) => !q || i.nama.toLowerCase().includes(q))
-      .map((i) => ({ ...i, aktif: i.aktif ?? true }));
-  }, [inventory, searchKeyword, searchedItems, statusFilter]);
+      .map((i) => {
+        const branchStock = i.stokCabang?.find((s) => s.idCabang === activeBranchId);
+        return {
+          ...i,
+          stok: branchStock ? branchStock.stok : i.stok,
+          batasMinimum: branchStock ? branchStock.batasMinimum : i.batasMinimum,
+          aktif: i.aktif ?? true,
+        };
+      });
+  }, [activeBranchId, inventory, searchKeyword, searchedItems, statusFilter]);
 
   const filteredItems = useMemo(
     () => sourceItems.filter((i) => i.tipe === activeTypeTab),
@@ -189,6 +210,7 @@ export const AdminStockPage: React.FC = () => {
     setIsSaving(true);
     try {
       const res = await mutateInventory({
+        idCabang: activeBranchId,
         itemId: selectedItem.id,
         jenisMutasi,
         jumlah: Number(jumlahStr),
@@ -279,6 +301,7 @@ export const AdminStockPage: React.FC = () => {
     }
 
     const res = await createInventoryItem({
+      idCabang: activeBranchId,
       nama: newNama,
       tipe: newTipe,
       satuan: newSatuan,
@@ -334,8 +357,24 @@ export const AdminStockPage: React.FC = () => {
 
   return (
     <AdminLayout
-      title="Kelola Stok Bahan &amp; Kemasan"
-      subtitle="Kelola bahan baku dan kemasan, catat mutasi stok, sunting detail item, atau nonaktifkan/pulihkan item tanpa menghapus riwayat."
+      title="Kelola Stok Bahan, Kemasan &amp; Alat"
+      subtitle="Kelola bahan baku, kemasan, dan inventaris alat dapur, catat mutasi stok, atau nonaktifkan item tanpa menghapus riwayat."
+      actions={
+        isOwner && branches.length > 0 ? (
+          <select
+            aria-label="Pilih cabang stok"
+            value={activeBranchId}
+            onChange={(e) => setSelectedBranchId(Number(e.target.value))}
+            className="min-h-[38px] rounded-[10px] border border-white/25 bg-white/10 px-3 text-xs font-semibold text-white focus:outline-none cursor-pointer"
+          >
+            {branches.map((b) => (
+              <option key={b.id} value={b.id} className="text-[#1D2820]">
+                {b.nama}
+              </option>
+            ))}
+          </select>
+        ) : undefined
+      }
     >
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Left: Inventory Table & Search/Active Filter */}
@@ -356,7 +395,7 @@ export const AdminStockPage: React.FC = () => {
                   maxLength={100}
                   value={searchKeyword}
                   onChange={(e) => setSearchKeyword(e.target.value)}
-                  placeholder="Cari nama bahan baku atau kemasan..."
+                  placeholder="Cari nama bahan baku, kemasan, atau alat..."
                   className="min-h-[40px] w-full rounded-[10px] border border-[#CFC9BC] bg-[#FBF9F5] pl-10 pr-3.5 text-sm text-[#1D2820] placeholder:text-[#788279] focus:border-[#205236] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#205236]/15"
                 />
               </div>
@@ -395,7 +434,7 @@ export const AdminStockPage: React.FC = () => {
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#EFECE4] pt-3">
               <div className="flex flex-wrap gap-2">
-                {(['Bahan Baku', 'Kemasan'] as InventoryType[]).map((t) => {
+                {(['Bahan Baku', 'Kemasan', 'Alat'] as InventoryType[]).map((t) => {
                   const count = sourceItems.filter((i) => i.tipe === t).length;
                   return (
                     <button
@@ -765,6 +804,7 @@ export const AdminStockPage: React.FC = () => {
                   >
                     <option value="Bahan Baku">Bahan Baku</option>
                     <option value="Kemasan">Kemasan</option>
+                    <option value="Alat">Alat</option>
                   </Select>
 
                   <Select
@@ -849,6 +889,7 @@ export const AdminStockPage: React.FC = () => {
                   >
                     <option value="Bahan Baku">Bahan Baku</option>
                     <option value="Kemasan">Kemasan</option>
+                    <option value="Alat">Alat</option>
                   </Select>
                   <Select
                     id="new-item-satuan"

@@ -13,6 +13,7 @@ import {
   Package,
   Settings,
   ShieldCheck,
+  Truck,
   Users,
   X,
 } from 'lucide-react';
@@ -47,13 +48,16 @@ export const AdminLayout: React.FC<{
       icon: CreditCard,
       badge: pendingPaymentsCount > 0 ? pendingPaymentsCount : undefined,
     },
-    { to: '/admin/produk', label: 'Kelola Katalog', icon: Package },
     { to: '/admin/kebutuhan', label: 'Kebutuhan Produksi', icon: ChefHat },
     { to: '/admin/stok', label: 'Kelola Stok', icon: Boxes },
+    { to: '/admin/pembelian-supplier', label: 'Restock Supplier', icon: Truck },
     { to: '/admin/pengaturan', label: 'Pengaturan Operasional', icon: Settings },
+    { to: '/admin/pegawai', label: 'Pegawai & Penggajian', icon: Users },
     { to: '/admin/customer', label: 'Akun Customer', icon: Users },
     ...(isOwner
       ? [
+          { to: '/admin/produk', label: 'Kelola Katalog', icon: Package },
+          { to: '/admin/supplier', label: 'Master Supplier', icon: Truck },
           { to: '/admin/laporan', label: 'Rekap Laporan', icon: BarChart3 },
           { to: '/admin/audit-log', label: 'Audit Log', icon: ShieldCheck },
         ]
@@ -123,7 +127,12 @@ export const AdminLayout: React.FC<{
               Efdi Kitchen
             </p>
             <p className="text-xs font-medium text-white/75">
-              Operasional ({currentUser?.role})
+              {currentUser?.role}
+              {currentUser?.role === 'Admin' && currentUser.namaCabang
+                ? ` • ${currentUser.namaCabang}`
+                : currentUser?.role === 'Owner'
+                  ? ' • Semua Cabang'
+                  : ''}
             </p>
           </div>
         </div>
@@ -146,6 +155,9 @@ export const AdminLayout: React.FC<{
                 </p>
                 <p className="text-xs text-white/75">
                   {currentUser?.role}
+                  {currentUser?.role === 'Admin' && currentUser.namaCabang
+                    ? ` • ${currentUser.namaCabang}`
+                    : ''}
                 </p>
               </div>
               <button

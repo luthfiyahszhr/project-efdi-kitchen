@@ -111,6 +111,17 @@ export function addDaysIso(isoDate: string, days: number): string {
   return `${dt.getUTCFullYear()}-${pad(dt.getUTCMonth() + 1)}-${pad(dt.getUTCDate())}`;
 }
 
+export function isAtLeastHoursFromNowWib(
+  isoDate: string,
+  timeHHmm: string,
+  hours = 24
+): boolean {
+  if (!isoDate || !timeHHmm) return false;
+  const targetMs = Date.parse(`${isoDate}T${timeHHmm.slice(0, 5)}:00+07:00`);
+  if (Number.isNaN(targetMs)) return false;
+  return targetMs - Date.now() >= hours * 60 * 60 * 1000;
+}
+
 export function formatTanggalIndonesia(isoDateOrTimestamp: string, includeDay = false): string {
   if (!isoDateOrTimestamp) return '-';
   let y: number;

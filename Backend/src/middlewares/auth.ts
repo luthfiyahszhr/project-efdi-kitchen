@@ -9,13 +9,18 @@ async function getSessionUser(userId: number | null | undefined): Promise<AuthUs
   const result = await pool.request()
     .input('id', sql.Int, userId)
     .query(`
-      SELECT id_pengguna, role, email
+      SELECT id_pengguna, role, email, id_cabang
       FROM dbo.pengguna
       WHERE id_pengguna = @id AND aktif = 1
     `);
   const user = result.recordset[0];
   if (!user) return null;
-  return { id: user.id_pengguna, role: user.role, email: user.email };
+  return {
+    id: user.id_pengguna,
+    role: user.role,
+    email: user.email,
+    idCabang: user.id_cabang ?? null,
+  };
 }
 
 export const authenticate: RequestHandler = async (req, res, next) => {

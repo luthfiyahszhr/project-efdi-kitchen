@@ -30,7 +30,8 @@ export function triggerDownloadNotaHtml(order: Order, paidAmount: number) {
   <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #245C3D;padding-bottom:16px;">
     <div>
       <h1 style="margin:0;color:#245C3D;font-size:24px;">Efdi Kitchen</h1>
-      <p style="margin:4px 0 0;color:#55645A;font-size:13px;">Nota Digital Pemesanan Katering (Simulasi)</p>
+      <p style="margin:4px 0 0;color:#55645A;font-size:13px;">Nota Digital Pemesanan Katering</p>
+      ${order.namaCabang ? `<p style="margin:4px 0 0;color:#245C3D;font-size:12px;font-weight:600;">${order.namaCabang}${order.alamatCabang ? ` — ${order.alamatCabang}` : ''}</p>` : ''}
     </div>
     <div style="text-align:right;">
       <p style="margin:0;font-weight:700;font-size:15px;">${order.nomorNota}</p>
@@ -42,6 +43,8 @@ export function triggerDownloadNotaHtml(order: Order, paidAmount: number) {
       <p style="margin:2px 0;"><strong>Pemesan:</strong> ${order.namaPelanggan}</p>
       <p style="margin:2px 0;"><strong>Kontak:</strong> ${order.noKontak}</p>
       <p style="margin:2px 0;"><strong>Kanal:</strong> ${order.kanal}</p>
+      <p style="margin:2px 0;"><strong>Pengambilan:</strong> ${order.metodePengambilan === 'Delivery' ? 'Delivery (Gratis Ongkir)' : 'Ambil Sendiri di Cabang'}</p>
+      ${order.metodePengambilan === 'Delivery' && order.alamatPengiriman ? `<p style="margin:2px 0;"><strong>Alamat Kirim:</strong> ${order.alamatPengiriman}</p>` : ''}
     </div>
     <div>
       <p style="margin:2px 0;"><strong>Tanggal Acara:</strong> ${formatTanggalIndonesia(order.tanggalAcara, true)}</p>

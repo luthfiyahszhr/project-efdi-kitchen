@@ -111,6 +111,7 @@ async function requestApi<TResponse>(
         || path === TsdEndpoints.katalog.cari
         || path.endsWith('/ulasan')
         || path === TsdEndpoints.operasional.status
+        || path === TsdEndpoints.operasional.cabang
         || path === TsdEndpoints.pesanan.status
         || path === TsdEndpoints.pesanan.unduhNota
       );
@@ -171,6 +172,7 @@ export const TsdEndpoints = {
   },
   operasional: {
     status: '/operasional/status',
+    cabang: '/operasional/cabang',
   },
   pesanan: {
     buat: '/pesanan',
@@ -178,6 +180,7 @@ export const TsdEndpoints = {
     status: '/pesanan/status',
     unduhNota: '/pesanan/nota/unduh',
     batal: (idPesanan: number) => `/pesanan/${idPesanan}/batal`,
+    ubahJadwal: (idPesanan: number) => `/pesanan/${idPesanan}/jadwal`,
   },
   admin: {
     cariPesanan: '/admin/pesanan/cari',
@@ -215,5 +218,17 @@ export const TsdEndpoints = {
     cariCustomer: '/admin/customer/cari',
     resetPasswordCustomer: (idPengguna: number) =>
       `/admin/customer/${idPengguna}/reset-password`,
+    cariSupplier: '/admin/supplier/cari',
+    buatSupplier: '/admin/supplier',
+    ubahSupplier: (idSupplier: number) => `/admin/supplier/${idSupplier}`,
+    aktifSupplier: (idSupplier: number) => `/admin/supplier/${idSupplier}/aktif`,
+    cariPembelianSupplier: '/admin/pembelian-supplier/cari',
+    buatPembelianSupplier: '/admin/pembelian-supplier',
+    cariPegawai: '/admin/pegawai/cari',
+    buatPegawai: '/admin/pegawai',
+    ubahPegawai: (idPengguna: number) => `/admin/pegawai/${idPengguna}`,
+    cariPenggajian: '/admin/penggajian/cari',
+    buatPenggajian: '/admin/penggajian',
+    bayarPenggajian: (idPenggajian: number) => `/admin/penggajian/${idPenggajian}/bayar`,
   },
 } as const;

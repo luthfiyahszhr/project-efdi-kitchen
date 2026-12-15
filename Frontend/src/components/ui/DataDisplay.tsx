@@ -200,18 +200,18 @@ export const PackageCard: React.FC<{
   );
 };
 
-const PRODUCTION_STEPS: OrderStatus[] = [
-  'Menunggu DP',
-  'Pesanan Baru',
-  'Mulai Dimasak',
-  'Sedang Dipacking',
-  'Siap Diambil',
-  'Pesanan Selesai',
-];
-
 export const OrderTimeline: React.FC<{ order: Order }> = ({ order }) => {
+  const isDelivery = order.metodePengambilan === 'Delivery';
+  const steps: OrderStatus[] = [
+    'Menunggu DP',
+    'Pesanan Baru',
+    'Mulai Dimasak',
+    'Sedang Dipacking',
+    isDelivery ? 'Sedang Dikirim' : 'Siap Diambil',
+    'Pesanan Selesai',
+  ];
   const isCancelled = order.statusPesanan === 'Dibatalkan';
-  const currentIdx = PRODUCTION_STEPS.indexOf(order.statusPesanan);
+  const currentIdx = steps.indexOf(order.statusPesanan);
 
   const reachedSet = new Set(order.riwayatStatus.map((h) => h.status));
   const cancelEntry = order.riwayatStatus.find((h) => h.status === 'Dibatalkan');
@@ -243,7 +243,7 @@ export const OrderTimeline: React.FC<{ order: Order }> = ({ order }) => {
       )}
 
       <ol className="relative space-y-4 border-l-2 border-[#DFDBD0] pl-5 ml-2.5">
-        {PRODUCTION_STEPS.map((step, index) => {
+        {steps.map((step, index) => {
           const historyMatch = [...order.riwayatStatus]
             .reverse()
             .find((h) => h.status === step);

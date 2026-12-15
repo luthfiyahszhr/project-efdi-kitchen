@@ -9,6 +9,7 @@ import {
   PackageOpen,
   Receipt,
   Store,
+  Truck,
   XCircle,
 } from 'lucide-react';
 import type {
@@ -52,6 +53,12 @@ export const OrderStatusBadge: React.FC<{ status: OrderStatus }> = ({ status }) 
       text: 'text-[#137333]',
       border: 'border-[#A8DAB5]',
       icon: <PackageCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />,
+    },
+    'Sedang Dikirim': {
+      bg: 'bg-[#E0F2FE]',
+      text: 'text-[#0369A1]',
+      border: 'border-[#BAE6FD]',
+      icon: <Truck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />,
     },
     'Pesanan Selesai': {
       bg: 'bg-[#205236]',

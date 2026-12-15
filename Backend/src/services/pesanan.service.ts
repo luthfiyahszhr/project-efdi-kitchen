@@ -1,17 +1,21 @@
 import { sql, withTransaction } from '../config/database';
 import { AppError } from '../utils/errors';
-import { nowWIB } from '../utils/datetime';
+import { dayjs, isAtLeastHoursFromNow, nowWIB } from '../utils/datetime';
 import { randomInt } from 'crypto';
 import type { AuthUser } from '../types/express';
 import * as operasional from './operasional.service';
+import * as cabangSvc from './cabang.service';
 import * as notaSvc from './nota.service';
 import * as logSvc from './log.service';
 
 export interface CreateOrderPayload {
+  id_cabang?: number;
   nama_pelanggan: string;
   no_kontak: string;
   tanggal_acara: string; // YYYY-MM-DD
   waktu_acara: string; // HH:mm atau HH:mm:ss
+  metode_pengambilan?: 'AMBIL_SENDIRI' | 'DELIVERY';
+  alamat_pengiriman?: string | null;
   catatan?: string | null;
   detail: { id_produk: number; jumlah_porsi: number; opsi_addon_ids?: number[] }[];
 }
@@ -190,8 +194,14 @@ function resolveLineAddons(product: ProductConfig, requestedIds: number[]): Addo
 }
 
 export async function create({ user, payload, ip }: { user: AuthUser; payload: CreateOrderPayload; ip?: string }) {
-  // 1. Validasi jam operasional (server-side, saat submit)
-  const ops = await operasional.cekStatus();
+  // 0. Tentukan cabang tujuan pesanan (Admin terkunci ke cabangnya sendiri)
+  const idCabang = user.role === 'Admin'
+    ? cabangSvc.resolveStaffBranchId(user, payload.id_cabang)
+    : (payload.id_cabang ?? 1);
+  await cabangSvc.assertActiveCabang(idCabang);
+
+  // 1. Validasi jam operasional cabang (server-side, saat submit)
+  const ops = await operasional.cekStatus(idCabang);
   if (ops.status === 'TUTUP') {
     const msg = ops.tanpa_jadwal
       ? 'Pemesanan sedang ditutup. Silakan hubungi pengelola untuk informasi lebih lanjut.'
@@ -202,14 +212,13 @@ export async function create({ user, payload, ip }: { user: AuthUser; payload: C
   // 2. Kanal ditentukan dari role (CK_pesanan_kanal_pelaku)
   const kanal = user.role === 'Customer' ? 'ONLINE' : 'DATANG_LANGSUNG';
 
-  // 3. Validasi tanggal per kanal (WIB)
+  // 3. Validasi tanggal & waktu per kanal (WIB: online minimal 24 jam dari sekarang)
   const now = nowWIB();
   const hariIni = now.format('YYYY-MM-DD');
-  const besok = now.add(1, 'day').format('YYYY-MM-DD');
   const waktu = payload.waktu_acara.slice(0, 5);
   if (kanal === 'ONLINE') {
-    if (payload.tanggal_acara < besok) {
-      throw new AppError('ERR-VAL-04', 422, 'Tanggal acara pesanan online minimal H+1');
+    if (!isAtLeastHoursFromNow(payload.tanggal_acara, waktu, 24)) {
+      throw new AppError('ERR-VAL-04', 422, 'Jadwal acara pesanan online minimal 24 jam dari sekarang');
     }
   } else if (payload.tanggal_acara < hariIni || (payload.tanggal_acara === hariIni && waktu <= now.format('HH:mm'))) {
     throw new AppError('ERR-VAL-04', 422, 'Tanggal/jam acara sudah terlewat');
@@ -247,7 +256,8 @@ export async function create({ user, payload, ip }: { user: AuthUser; payload: C
 
     // 6. DP minimum dinamis = CEILING(total * persen_dp / 100) dalam Rupiah utuh (selaras fn_hitung_dp)
     const setting = await new sql.Request(trx)
-      .query(`SELECT persen_dp FROM dbo.pengaturan_pemesanan WHERE id = 1`);
+      .input('idCabang', sql.Int, idCabang)
+      .query(`SELECT persen_dp FROM dbo.pengaturan_pemesanan WHERE id = @idCabang`);
     const persenDp = BigInt(Number(setting.recordset[0]?.persen_dp ?? 50));
     const dpSen = ((totalSen * persenDp + 9999n) / 10000n) * 100n;
     if (dpSen > totalSen) throw new AppError('ERR-VAL-03', 422, 'Total pecahan Rupiah tidak dapat memenuhi DP bulat sesuai pengaturan');
@@ -256,9 +266,13 @@ export async function create({ user, payload, ip }: { user: AuthUser; payload: C
     const sisaNota = senToNumber(totalSen - dpSen);
     const kode = await generateKodePesanan(trx);
 
+    const metodePengambilan = payload.metode_pengambilan ?? 'AMBIL_SENDIRI';
+    const alamatPengiriman = metodePengambilan === 'DELIVERY' ? (payload.alamat_pengiriman?.trim() || null) : null;
+
     // 7. INSERT pesanan
     const insertOrder = await new sql.Request(trx)
       .input('kode', sql.NVarChar(10), kode)
+      .input('idCabang', sql.Int, idCabang)
       .input('nama', sql.NVarChar(100), payload.nama_pelanggan)
       .input('kontak', sql.NVarChar(20), payload.no_kontak)
       .input('idPelanggan', sql.Int, kanal === 'ONLINE' ? user.id : null)
@@ -267,13 +281,15 @@ export async function create({ user, payload, ip }: { user: AuthUser; payload: C
       .input('waktu', sql.NVarChar(8), payload.waktu_acara)
       .input('catatan', sql.NVarChar(500), payload.catatan || null)
       .input('kanal', sql.NVarChar(20), kanal)
+      .input('metode', sql.NVarChar(20), metodePengambilan)
+      .input('alamatKirim', sql.NVarChar(255), alamatPengiriman)
       .input('total', sql.Decimal(14, 2), total)
       .query(`
-        INSERT INTO dbo.pesanan (kode_pesanan, nama_pelanggan, no_kontak, id_pelanggan, dibuat_oleh_admin,
-          tanggal_acara, waktu_acara, catatan, kanal, status_pesanan, status_pembayaran, total_harga)
+        INSERT INTO dbo.pesanan (kode_pesanan, id_cabang, nama_pelanggan, no_kontak, id_pelanggan, dibuat_oleh_admin,
+          tanggal_acara, waktu_acara, catatan, kanal, metode_pengambilan, alamat_pengiriman, status_pesanan, status_pembayaran, total_harga)
         OUTPUT INSERTED.id_pesanan
-        VALUES (@kode, @nama, @kontak, @idPelanggan, @idAdmin,
-          CAST(@tgl AS DATE), CAST(@waktu AS TIME(0)), @catatan, @kanal, 'MENUNGGU_DP', 'BELUM_BAYAR', @total)
+        VALUES (@kode, @idCabang, @nama, @kontak, @idPelanggan, @idAdmin,
+          CAST(@tgl AS DATE), CAST(@waktu AS TIME(0)), @catatan, @kanal, @metode, @alamatKirim, 'MENUNGGU_DP', 'BELUM_BAYAR', @total)
       `);
     const idPesanan: number = insertOrder.recordset[0].id_pesanan;
 
@@ -367,6 +383,88 @@ export async function create({ user, payload, ip }: { user: AuthUser; payload: C
         nominal_dp: nominalDp.toFixed(2),
         sisa_pembayaran: sisaNota.toFixed(2),
       },
+    };
+  }, { actorId: user.id, ip: ip ?? null });
+}
+
+export async function updatePickupDate({
+  user,
+  idPesanan,
+  tanggalAcara,
+  waktuAcara,
+  ip,
+}: {
+  user: AuthUser;
+  idPesanan: number;
+  tanggalAcara: string;
+  waktuAcara?: string;
+  ip?: string;
+}) {
+  return withTransaction(async (trx) => {
+    const found = await new sql.Request(trx)
+      .input('id', sql.Int, idPesanan)
+      .query(`
+        SELECT id_pesanan, id_pelanggan, status_pesanan, tanggal_acara, waktu_acara
+        FROM dbo.pesanan WITH (UPDLOCK, ROWLOCK)
+        WHERE id_pesanan = @id
+      `);
+    const order = found.recordset[0];
+    if (!order) throw new AppError('ERR-ORD-01', 404, 'Pesanan tidak ditemukan.');
+    if (order.id_pelanggan !== user.id) {
+      throw new AppError('ERR-AUTH-03', 403, 'Anda tidak memiliki akses untuk mengubah pesanan ini.');
+    }
+    if (!['MENUNGGU_DP', 'PESANAN_BARU'].includes(order.status_pesanan)) {
+      throw new AppError(
+        'ERR-ORD-02',
+        409,
+        'Tanggal pengambilan tidak dapat diubah karena pesanan sudah diproses, selesai, atau dibatalkan.',
+      );
+    }
+
+    const tanggalLama = dayjs.utc(order.tanggal_acara).format('YYYY-MM-DD');
+    const waktuLama = dayjs.utc(order.waktu_acara).format('HH:mm');
+    if (!isAtLeastHoursFromNow(tanggalLama, waktuLama, 24)) {
+      throw new AppError(
+        'ERR-ORD-08',
+        409,
+        'Pesanan kurang dari 24 jam sebelum waktu pengambilan tidak dapat diubah tanggalnya.',
+      );
+    }
+
+    const nextWaktu = (waktuAcara ?? waktuLama).slice(0, 5);
+    if (!isAtLeastHoursFromNow(tanggalAcara, nextWaktu, 24)) {
+      throw new AppError(
+        'ERR-VAL-04',
+        422,
+        'Jadwal pengambilan baru minimal 24 jam dari sekarang.',
+      );
+    }
+    await new sql.Request(trx)
+      .input('id', sql.Int, idPesanan)
+      .input('tgl', sql.NVarChar(10), tanggalAcara)
+      .input('waktu', sql.NVarChar(8), nextWaktu)
+      .query(`
+        UPDATE dbo.pesanan
+        SET tanggal_acara = CAST(@tgl AS DATE),
+            waktu_acara = CAST(@waktu AS TIME(0))
+        WHERE id_pesanan = @id
+      `);
+
+    await logSvc.log({
+      transaction: trx,
+      actorId: user.id,
+      aksi: 'TANGGAL_PESANAN_DIUBAH',
+      entitas: 'Pesanan',
+      entitasId: idPesanan,
+      dataLama: { tanggal_acara: tanggalLama, waktu_acara: waktuLama },
+      dataBaru: { tanggal_acara: tanggalAcara, waktu_acara: nextWaktu },
+      ip,
+    });
+
+    return {
+      id_pesanan: idPesanan,
+      tanggal_acara: tanggalAcara,
+      waktu_acara: nextWaktu,
     };
   }, { actorId: user.id, ip: ip ?? null });
 }

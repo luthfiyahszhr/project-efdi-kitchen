@@ -152,7 +152,25 @@ export const OrderSummaryPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 rounded-xl bg-[#F4F2EC] p-4 sm:grid-cols-2 text-sm">
+          <div className="grid grid-cols-1 gap-4 rounded-xl bg-[#F4F2EC] p-4 sm:grid-cols-3 text-sm">
+            <div>
+              <p className="text-xs text-[#525E54]">
+                {order.metodePengambilan === 'Delivery'
+                  ? 'Delivery (Gratis Ongkir) dari'
+                  : 'Cabang / Lokasi Pengambilan'}
+              </p>
+              <p className="font-semibold text-[#1D2820]">
+                {order.namaCabang || 'Efdi Kitchen'}
+              </p>
+              {order.alamatCabang && (
+                <p className="text-xs text-[#525E54]">{order.alamatCabang}</p>
+              )}
+              {order.metodePengambilan === 'Delivery' && order.alamatPengiriman && (
+                <p className="mt-1 text-xs font-medium text-[#205236]">
+                  Tujuan: {order.alamatPengiriman}
+                </p>
+              )}
+            </div>
             <div>
               <p className="text-xs text-[#525E54]">Tanggal Acara</p>
               <p className="font-semibold text-[#1D2820]">

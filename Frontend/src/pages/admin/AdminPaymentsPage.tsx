@@ -23,6 +23,8 @@ import { formatRupiah, formatTanggalWaktuWib } from '../../utils/format';
 
 export const AdminPaymentsPage: React.FC = () => {
   const {
+    currentUser,
+    branches,
     payments,
     orders,
     getVerifiedPaidAmount,
@@ -32,6 +34,8 @@ export const AdminPaymentsPage: React.FC = () => {
     fetchPaymentProof,
   } = useApp();
 
+  const isOwner = currentUser?.role === 'Owner';
+  const [branchFilter, setBranchFilter] = useState<string>('ALL');
   const [tab, setTab] = useState<'Menunggu Verifikasi' | 'Semua'>(
     'Menunggu Verifikasi'
   );
@@ -66,11 +70,16 @@ export const AdminPaymentsPage: React.FC = () => {
   const [cashError, setCashError] = useState('');
 
   const filteredPayments = useMemo(() => {
-    if (tab === 'Menunggu Verifikasi') {
-      return payments.filter((p) => p.status === 'Menunggu Verifikasi');
-    }
-    return payments;
-  }, [payments, tab]);
+    return payments.filter((p) => {
+      if (isOwner && branchFilter !== 'ALL' && p.idCabang !== Number(branchFilter)) {
+        return false;
+      }
+      if (tab === 'Menunggu Verifikasi' && p.status !== 'Menunggu Verifikasi') {
+        return false;
+      }
+      return true;
+    });
+  }, [payments, tab, isOwner, branchFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filteredPayments.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -214,7 +223,8 @@ export const AdminPaymentsPage: React.FC = () => {
       </div>
 
       {/* Filter Tabs */}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-2">
         <button
           type="button"
           aria-pressed={tab === 'Menunggu Verifikasi'}
@@ -245,6 +255,25 @@ export const AdminPaymentsPage: React.FC = () => {
         >
           Semua Riwayat ({payments.length})
         </button>
+        </div>
+        {isOwner && branches.length > 0 && (
+          <select
+            aria-label="Filter cabang pembayaran"
+            value={branchFilter}
+            onChange={(e) => {
+              setBranchFilter(e.target.value);
+              setPage(1);
+            }}
+            className="min-h-[40px] rounded-[10px] border border-[#CFC9BC] bg-[#FBF9F5] px-3 text-xs font-semibold text-[#1D2820] focus:border-[#205236] focus:bg-white focus:outline-none cursor-pointer"
+          >
+            <option value="ALL">Semua Cabang</option>
+            {branches.map((b) => (
+              <option key={b.id} value={String(b.id)}>
+                {b.nama}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
       {/* Full-Width List & Full-Width Detail Inspection Panel */}

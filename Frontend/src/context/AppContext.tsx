@@ -10,11 +10,15 @@ import React, {
 } from 'react';
 import type {
   AdminAddonGroup,
+  Branch,
+  DeliveryMethod,
   EffectiveStoreStatus,
+  Employee,
   InventoryItem,
   InventoryMutationType,
   InventoryType,
   InventoryUnit,
+  JabatanPegawai,
   MenuAddonGroup,
   OperationalSettings,
   Order,
@@ -23,8 +27,11 @@ import type {
   PaymentMethod,
   PaymentRecord,
   PaymentType,
+  PayrollRecord,
   Product,
   ProductComposition,
+  Supplier,
+  SupplierPurchase,
   ToastItem,
   UserAccount,
 } from '../types/domain';
@@ -46,6 +53,7 @@ const DEFAULT_OPERATIONAL_SETTINGS: OperationalSettings = {
 
 interface BackendBootstrap {
   currentUser: Omit<UserAccount, 'password'>;
+  branches?: Branch[];
   users: Omit<UserAccount, 'password'>[];
   products: Product[];
   addonGroups?: AdminAddonGroup[];
@@ -63,6 +71,20 @@ interface BackendBootstrap {
       jamTutup: string;
     }>;
   } | null;
+  operationalSettingsByBranch?: Record<number, {
+    mode: 'OTOMATIS' | 'DIBUKA_MANUAL' | 'DITUTUP_MANUAL';
+    persenDp?: number;
+    jadwal: Array<{
+      hari: OperationalSettings['jadwal'][number]['hari'];
+      aktif: boolean;
+      jamBuka: string;
+      jamTutup: string;
+    }>;
+  }>;
+  suppliers?: Supplier[];
+  supplierPurchases?: SupplierPurchase[];
+  employees?: Employee[];
+  payrolls?: PayrollRecord[];
 }
 
 interface BackendProduct {
@@ -210,12 +232,15 @@ interface AppContextValue {
     customerId: number
   ) => Promise<{ ok: boolean; tempPassword?: string; error?: string }>;
 
-  // Store operational status
+  // Store operational status & branches
+  branches: Branch[];
   persenDp: number;
   operationalSettings: OperationalSettings;
+  operationalSettingsByBranch: Record<number, OperationalSettings>;
   effectiveStoreStatus: EffectiveStoreStatus;
   saveOperationalSettings: (
-    settings: OperationalSettings
+    settings: OperationalSettings,
+    idCabang?: number
   ) => Promise<{ ok: boolean; error?: string }>;
 
   // Products & Add-Ons
@@ -250,12 +275,14 @@ interface AppContextValue {
   inventory: InventoryItem[];
   logOpenStockInput: () => Promise<void>;
   searchInventoryItems: (params?: {
+    idCabang?: number;
     kataKunci?: string;
     aktif?: boolean;
     page?: number;
     pageSize?: number;
   }) => Promise<{ items: SearchedInventoryItem[]; total: number }>;
   createInventoryItem: (payload: {
+    idCabang?: number;
     nama: string;
     tipe: InventoryType;
     satuan: InventoryUnit;
@@ -275,6 +302,7 @@ interface AppContextValue {
     aktif: boolean
   ) => Promise<{ ok: boolean; error?: string }>;
   mutateInventory: (payload: {
+    idCabang?: number;
     itemId: number;
     jenisMutasi: InventoryMutationType;
     jumlah: number;
@@ -293,9 +321,12 @@ interface AppContextValue {
   fetchAdminOrderDetail: (orderId: number) => Promise<void>;
   downloadNota: (order: Order) => Promise<void>;
   createOrder: (payload: {
+    idCabang?: number;
     namaPelanggan: string;
     noKontak: string;
     kanal: OrderChannel;
+    metodePengambilan?: DeliveryMethod;
+    alamatPengiriman?: string;
     tanggalAcara: string;
     waktuAcara: string;
     catatan: string;
@@ -325,10 +356,67 @@ interface AppContextValue {
     shortages?: StockShortage[];
   }>;
   cancelOrderByCustomer: (orderId: number) => Promise<{ ok: boolean; error?: string }>;
+  updateOrderPickupDate: (payload: {
+    orderId: number;
+    tanggalAcara: string;
+    waktuAcara?: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
   cancelOrderByAdmin: (
     orderId: number,
     alasan: string
   ) => Promise<{ ok: boolean; error?: string; summary?: string }>;
+
+  // Supplier & Restock Purchases
+  suppliers: Supplier[];
+  supplierPurchases: SupplierPurchase[];
+  saveSupplier: (payload: {
+    id?: number;
+    kodeSupplier: string;
+    namaSupplier: string;
+    namaKontak?: string;
+    noKontak?: string;
+    alamat?: string;
+    catatan?: string;
+    aktif?: boolean;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  setSupplierActive: (idSupplier: number, aktif: boolean) => Promise<{ ok: boolean; error?: string }>;
+  createSupplierPurchase: (payload: {
+    idCabang?: number;
+    idSupplier: number;
+    tanggalBeli: string;
+    catatan?: string;
+    items: Array<{ idItem: number; jumlah: number; hargaSatuan: number }>;
+  }) => Promise<{ ok: boolean; error?: string; nomorPembelian?: string }>;
+
+  // Employees & Payroll
+  employees: Employee[];
+  payrolls: PayrollRecord[];
+  saveEmployee: (payload: {
+    id?: number;
+    kodePegawai: string;
+    namaLengkap: string;
+    email: string;
+    noKontak?: string;
+    jabatan: JabatanPegawai;
+    idCabang: number | null;
+    gajiPokok: number;
+    tanggalMasuk: string;
+    noRekening?: string;
+    aktif?: boolean;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  createPayroll: (payload: {
+    idPegawai: number;
+    periode: string;
+    gajiPokok: number;
+    tunjangan: number;
+    potongan: number;
+    metodeBayar: 'TRANSFER' | 'TUNAI';
+    catatan?: string;
+  }) => Promise<{ ok: boolean; error?: string; nomorSlip?: string }>;
+  markPayrollPaid: (
+    idPenggajian: number,
+    metodeBayar?: 'TRANSFER' | 'TUNAI'
+  ) => Promise<{ ok: boolean; error?: string }>;
 
   // Toasts
   toasts: ToastItem[];
@@ -351,9 +439,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   const lastActivityRef = useRef<number>(0);
   const [orderDraft, setOrderDraft] = useState<OrderDraft | null>(null);
 
+  const [branches, setBranches] = useState<Branch[]>([]);
   const [persenDp, setPersenDp] = useState<number>(50);
   const [operationalSettings, setOperationalSettings] =
     useState<OperationalSettings>(DEFAULT_OPERATIONAL_SETTINGS);
+  const [operationalSettingsByBranch, setOperationalSettingsByBranch] =
+    useState<Record<number, OperationalSettings>>({});
   const [storeStatus, setStoreStatus] = useState<EffectiveStoreStatus>({
     isOpen: false,
     mode: 'Otomatis',
@@ -365,6 +456,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [supplierPurchases, setSupplierPurchases] = useState<SupplierPurchase[]>([]);
+  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [payrolls, setPayrolls] = useState<PayrollRecord[]>([]);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   // Only tick when an account lock timer is active to avoid unnecessary periodic re-renders
@@ -377,6 +472,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const applyBootstrap = useCallback((data: BackendBootstrap) => {
     setCurrentUser(data.currentUser);
+    if (data.branches) {
+      setBranches(data.branches);
+    }
     setUsers(data.users);
     setProducts(data.products.map((product) => ({
       ...product,
@@ -391,6 +489,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       ...payment,
       buktiUrl: payment.buktiUrl ? resolveMediaUrl(payment.buktiUrl) : undefined,
     })));
+    setSuppliers(data.suppliers ?? []);
+    setSupplierPurchases(data.supplierPurchases ?? []);
+    setEmployees(data.employees ?? []);
+    setPayrolls(data.payrolls ?? []);
     if (typeof data.persenDp === 'number') {
       setPersenDp(data.persenDp);
     }
@@ -402,6 +504,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         persenDp: nextPersenDp,
         jadwal: data.operationalSettings.jadwal,
       });
+    }
+    if (data.operationalSettingsByBranch) {
+      const mapped: Record<number, OperationalSettings> = {};
+      for (const [k, v] of Object.entries(data.operationalSettingsByBranch)) {
+        mapped[Number(k)] = {
+          mode: mapOperationalMode(v.mode),
+          persenDp: v.persenDp ?? 50,
+          jadwal: v.jadwal,
+        };
+      }
+      setOperationalSettingsByBranch(mapped);
     }
     lastActivityRef.current = Date.now();
     setAuthReady(true);
@@ -422,12 +535,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       }, 4500);
     };
     const loadInitialData = async () => {
-      const [sessionResult, catalogResult, statusResult] = await Promise.allSettled([
+      const [sessionResult, catalogResult, statusResult, branchesResult] = await Promise.allSettled([
         postApi<BackendBootstrap['currentUser']>(TsdEndpoints.auth.me),
         postApi<{ produk: BackendProduct[] }>(TsdEndpoints.katalog.cari, { kata_kunci: '' }),
         postApi<BackendOperationalStatus>(TsdEndpoints.operasional.status),
+        postApi<{
+          cabang: Array<{
+            id_cabang: number;
+            kode_cabang: string;
+            nama_cabang: string;
+            alamat: string;
+            no_kontak: string | null;
+            aktif: boolean;
+            status: 'BUKA' | 'TUTUP';
+            persen_dp: number;
+            mode_pemesanan: string | null;
+            jam_buka_berikutnya: string | null;
+            tanpa_jadwal: boolean;
+          }>;
+        }>(TsdEndpoints.operasional.cabang),
       ]);
       if (!active) return;
+
+      if (branchesResult.status === 'fulfilled') {
+        setBranches(
+          branchesResult.value.cabang.map((b) => ({
+            id: b.id_cabang,
+            kode: b.kode_cabang,
+            nama: b.nama_cabang,
+            alamat: b.alamat,
+            noKontak: b.no_kontak ?? '',
+            aktif: b.aktif,
+            statusOperasional: b.status,
+            modePemesanan: b.mode_pemesanan,
+            persenDp: b.persen_dp,
+            jamBukaBerikutnya: b.jam_buka_berikutnya,
+            tanpaJadwal: b.tanpa_jadwal,
+          })),
+        );
+      }
 
       if (sessionResult.status === 'fulfilled') {
         try {
@@ -719,7 +865,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   const effectiveStoreStatus = storeStatus;
 
   const saveOperationalSettings = useCallback(
-    async (settings: OperationalSettings) => {
+    async (settings: OperationalSettings, idCabang?: number) => {
       for (const day of settings.jadwal) {
         if (day.aktif) {
           if (!day.jamBuka || !day.jamTutup || day.jamBuka >= day.jamTutup) {
@@ -731,11 +877,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         }
       }
       try {
+        const targetBranch = currentUser?.role === 'Admin'
+          ? (currentUser.idCabang ?? 1)
+          : (idCabang ?? 1);
         const result = await mutateApi<{
+          id_cabang?: number;
           mode_pemesanan: string;
           status: string;
           persen_dp?: number;
         }>('PUT', TsdEndpoints.admin.simpanOperasional, {
+          id_cabang: targetBranch,
           mode_pemesanan: settings.mode === 'Otomatis'
             ? 'OTOMATIS'
             : settings.mode === 'Dibuka Manual'
@@ -753,13 +904,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           ? result.persen_dp
           : (settings.persenDp ?? persenDp);
         setPersenDp(nextPersenDp);
-        setOperationalSettings({ ...settings, persenDp: nextPersenDp });
-        const status = await postApi<BackendOperationalStatus>(TsdEndpoints.operasional.status);
+        const updatedSetting = { ...settings, persenDp: nextPersenDp };
+        setOperationalSettings(updatedSetting);
+        setOperationalSettingsByBranch((prev) => ({
+          ...prev,
+          [targetBranch]: updatedSetting,
+        }));
+        const status = await postApi<BackendOperationalStatus>(TsdEndpoints.operasional.status, {
+          id_cabang: targetBranch,
+        });
         setStoreStatus(mapOperationalStatus(status));
+        await refreshBootstrap();
         pushToast({
           type: 'success',
           title: 'Pengaturan Disimpan',
-          message: 'Jadwal, mode pemesanan, dan konfigurasi DP Efdi Kitchen berhasil diperbarui.',
+          message: 'Jadwal, mode pemesanan, dan konfigurasi DP berhasil diperbarui.',
         });
         return { ok: true };
       } catch (error) {
@@ -769,7 +928,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         };
       }
     },
-    [persenDp, pushToast]
+    [currentUser, persenDp, pushToast, refreshBootstrap]
   );
 
   const fetchProductDetail = useCallback(async (productId: number): Promise<Product | null> => {
@@ -968,6 +1127,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const searchInventoryItems = useCallback(
     async (params?: {
+      idCabang?: number;
       kataKunci?: string;
       aktif?: boolean;
       page?: number;
@@ -977,7 +1137,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         items: Array<{
           id_item: number;
           nama_item: string;
-          tipe: 'BAHAN_BAKU' | 'KEMASAN';
+          tipe: 'BAHAN_BAKU' | 'KEMASAN' | 'ALAT';
           satuan: InventoryUnit;
           stok_saat_ini: string;
           batas_minimum: string | null;
@@ -986,6 +1146,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         }>;
         meta: { page: number; page_size: number; total: number };
       }>(TsdEndpoints.admin.cariStok, {
+        ...(params?.idCabang ? { id_cabang: params.idCabang } : {}),
         kata_kunci: params?.kataKunci ?? '',
         aktif: params?.aktif ?? true,
         page: params?.page ?? 1,
@@ -998,7 +1159,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         return {
           id: row.id_item,
           nama: row.nama_item,
-          tipe: row.tipe === 'BAHAN_BAKU' ? 'Bahan Baku' : 'Kemasan',
+          tipe: row.tipe === 'BAHAN_BAKU' ? 'Bahan Baku' : row.tipe === 'KEMASAN' ? 'Kemasan' : 'Alat',
           satuan: row.satuan,
           stok: Number(row.stok_saat_ini),
           batasMinimum: row.batas_minimum === null ? null : Number(row.batas_minimum),
@@ -1015,6 +1176,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const createInventoryItem = useCallback(
     async (payload: {
+      idCabang?: number;
       nama: string;
       tipe: InventoryType;
       satuan: InventoryUnit;
@@ -1033,8 +1195,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         const result = await postApi<{ id_item: number; stok_saat_ini: string }>(
           TsdEndpoints.admin.buatItem,
           {
+            ...(payload.idCabang ? { id_cabang: payload.idCabang } : {}),
             nama_item: payload.nama.trim(),
-            tipe: payload.tipe === 'Bahan Baku' ? 'BAHAN_BAKU' : 'KEMASAN',
+            tipe: payload.tipe === 'Bahan Baku' ? 'BAHAN_BAKU' : payload.tipe === 'Kemasan' ? 'KEMASAN' : 'ALAT',
             satuan: payload.satuan,
             stok_awal: payload.stokAwal.toFixed(3),
             batas_minimum: payload.batasMinimum?.toFixed(3) ?? null,
@@ -1130,6 +1293,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const mutateInventory = useCallback(
     async (payload: {
+      idCabang?: number;
       itemId: number;
       jenisMutasi: InventoryMutationType;
       jumlah: number;
@@ -1138,6 +1302,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     }) => {
       const target = inventory.find((i) => i.id === payload.itemId);
       if (!target) return { ok: false, error: 'Item stok tidak ditemukan.' };
+      const targetBranchStock = payload.idCabang && target.stokCabang
+        ? (target.stokCabang.find((s) => s.idCabang === payload.idCabang)?.stok ?? target.stok)
+        : target.stok;
       if (Number.isNaN(payload.jumlah) || payload.jumlah < 0) {
         return { ok: false, error: 'Jumlah stok tidak boleh negatif.' };
       }
@@ -1158,16 +1325,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       }
 
       if (payload.jenisMutasi === 'Kurang') {
-        if (payload.jumlah > target.stok) {
+        if (payload.jumlah > targetBranchStock) {
           return {
             ok: false,
-            error: `Pengurangan (${payload.jumlah} ${target.satuan}) melebihi stok tersedia (${target.stok} ${target.satuan}).`,
+            error: `Pengurangan (${payload.jumlah} ${target.satuan}) melebihi stok tersedia (${targetBranchStock} ${target.satuan}).`,
           };
         }
       }
 
       try {
         await postApi(TsdEndpoints.admin.mutasiStok(payload.itemId), {
+          ...(payload.idCabang ? { id_cabang: payload.idCabang } : {}),
           jenis_koreksi: payload.jenisMutasi === 'Tambah'
             ? 'TAMBAH'
             : payload.jenisMutasi === 'Kurang'
@@ -1178,6 +1346,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         });
         if (payload.batasMinimum !== undefined) {
           await mutateApi('PATCH', TsdEndpoints.admin.batasMinimum(payload.itemId), {
+            ...(payload.idCabang ? { id_cabang: payload.idCabang } : {}),
             batas_minimum: payload.batasMinimum?.toFixed(3) ?? null,
           });
         }
@@ -1311,19 +1480,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const createOrder = useCallback(
     async (payload: {
+      idCabang?: number;
       namaPelanggan: string;
       noKontak: string;
       kanal: OrderChannel;
+      metodePengambilan?: DeliveryMethod;
+      alamatPengiriman?: string;
       tanggalAcara: string;
       waktuAcara: string;
       catatan: string;
       items: { produkId: number; jumlahPorsi: number; opsiAddonIds?: number[] }[];
     }) => {
-      if (!effectiveStoreStatus.isOpen) {
+      const targetBranchId = currentUser?.role === 'Admin'
+        ? (currentUser.idCabang ?? 1)
+        : (payload.idCabang ?? 1);
+      const targetBranch = branches.find((b) => b.id === targetBranchId);
+      const isBranchOpen = targetBranch
+        ? targetBranch.statusOperasional !== 'TUTUP'
+        : effectiveStoreStatus.isOpen;
+      if (!isBranchOpen) {
         return {
           ok: false,
           error:
-            'Pemesanan sedang ditutup sehingga pesanan baru tidak dapat dibuat saat ini.',
+            `Pemesanan di ${targetBranch?.nama ?? 'cabang ini'} sedang ditutup sehingga pesanan baru tidak dapat dibuat saat ini.`,
         };
       }
       if (payload.items.length === 0) {
@@ -1350,12 +1529,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           }>;
           nota: { nomor_nota: string; nominal_dp: string; sisa_pembayaran: string };
         }>(TsdEndpoints.pesanan.buat, {
+          id_cabang: targetBranchId,
           nama_pelanggan: payload.namaPelanggan.trim(),
           no_kontak: payload.noKontak.trim(),
           tanggal_acara: payload.tanggalAcara,
           waktu_acara: payload.waktuAcara,
           catatan: payload.catatan.trim() || null,
           kanal: payload.kanal === 'Online' ? 'ONLINE' : 'DATANG_LANGSUNG',
+          metode_pengambilan: payload.metodePengambilan === 'Delivery' ? 'DELIVERY' : 'AMBIL_SENDIRI',
+          alamat_pengiriman: payload.metodePengambilan === 'Delivery' ? (payload.alamatPengiriman?.trim() || null) : null,
           detail: payload.items.map((item) => ({
             id_produk: item.produkId,
             jumlah_porsi: item.jumlahPorsi,
@@ -1398,11 +1580,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         const newOrder: Order = {
           id: response.id_pesanan,
           kodePesanan: response.kode_pesanan,
+          idCabang: targetBranchId,
+          kodeCabang: targetBranch?.kode,
+          namaCabang: targetBranch?.nama,
+          alamatCabang: targetBranch?.alamat,
+          kontakCabang: targetBranch?.noKontak,
           nomorNota: response.nota.nomor_nota,
           pelangganId: currentUser?.id ?? null,
           namaPelanggan: payload.namaPelanggan.trim(),
           noKontak: payload.noKontak.trim(),
           kanal: payload.kanal,
+          metodePengambilan: payload.metodePengambilan ?? 'Ambil Sendiri',
+          alamatPengiriman: payload.metodePengambilan === 'Delivery' ? (payload.alamatPengiriman?.trim() || '') : '',
           tanggalAcara: payload.tanggalAcara,
           waktuAcara: payload.waktuAcara,
           catatan: payload.catatan.trim(),
@@ -1438,7 +1627,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         };
       }
     },
-    [currentUser, effectiveStoreStatus.isOpen, products, pushToast, refreshBootstrap]
+    [branches, currentUser, effectiveStoreStatus.isOpen, products, pushToast, refreshBootstrap]
   );
 
   const uploadPaymentProof = useCallback(
@@ -1687,7 +1876,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         'Pesanan Baru',
         'Mulai Dimasak',
         'Sedang Dipacking',
-        'Siap Diambil',
+        order.metodePengambilan === 'Delivery' ? 'Sedang Dikirim' : 'Siap Diambil',
         'Pesanan Selesai',
       ];
       const idx = flow.indexOf(order.statusPesanan);
@@ -1759,6 +1948,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         'Mulai Dimasak': 'MULAI_DIMASAK',
         'Sedang Dipacking': 'SEDANG_DIPACKING',
         'Siap Diambil': 'SIAP_DIAMBIL',
+        'Sedang Dikirim': 'SEDANG_DIKIRIM',
         'Pesanan Selesai': 'SELESAI',
         Dibatalkan: 'DIBATALKAN',
       };
@@ -1783,6 +1973,260 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       }
     },
     [computeOrderInventoryNeeds, inventory, orders, pushToast, refreshBootstrap]
+  );
+
+  const updateOrderPickupDate = useCallback(
+    async (payload: { orderId: number; tanggalAcara: string; waktuAcara?: string }) => {
+      try {
+        await mutateApi(
+          'PATCH',
+          TsdEndpoints.pesanan.ubahJadwal(payload.orderId),
+          {
+            tanggal_acara: payload.tanggalAcara,
+            ...(payload.waktuAcara ? { waktu_acara: payload.waktuAcara } : {}),
+          }
+        );
+        await refreshBootstrap();
+        pushToast({
+          type: 'success',
+          title: 'Tanggal Pengambilan Diperbarui',
+          message: 'Jadwal pengambilan pesanan berhasil diperbarui.',
+        });
+        return { ok: true };
+      } catch (error) {
+        return {
+          ok: false,
+          error:
+            error instanceof Error
+              ? error.message
+              : 'Gagal mengubah tanggal pengambilan pesanan.',
+        };
+      }
+    },
+    [pushToast, refreshBootstrap]
+  );
+
+  const saveSupplier = useCallback(
+    async (payload: {
+      id?: number;
+      kodeSupplier: string;
+      namaSupplier: string;
+      namaKontak?: string;
+      noKontak?: string;
+      alamat?: string;
+      catatan?: string;
+      aktif?: boolean;
+    }) => {
+      try {
+        const body = {
+          kode_supplier: payload.kodeSupplier.trim().toUpperCase(),
+          nama_supplier: payload.namaSupplier.trim(),
+          nama_kontak: payload.namaKontak?.trim() || null,
+          no_kontak: payload.noKontak?.trim() || null,
+          alamat: payload.alamat?.trim() || null,
+          catatan: payload.catatan?.trim() || null,
+          aktif: payload.aktif ?? true,
+        };
+        if (payload.id) {
+          await mutateApi('PUT', TsdEndpoints.admin.ubahSupplier(payload.id), body);
+        } else {
+          await postApi(TsdEndpoints.admin.buatSupplier, body);
+        }
+        await refreshBootstrap();
+        pushToast({
+          type: 'success',
+          title: payload.id ? 'Supplier Diperbarui' : 'Supplier Ditambahkan',
+          message: `${body.nama_supplier} berhasil disimpan.`,
+        });
+        return { ok: true };
+      } catch (error) {
+        return {
+          ok: false,
+          error: error instanceof Error ? error.message : 'Gagal menyimpan supplier.',
+        };
+      }
+    },
+    [pushToast, refreshBootstrap]
+  );
+
+  const setSupplierActive = useCallback(
+    async (idSupplier: number, aktif: boolean) => {
+      try {
+        await mutateApi('PATCH', TsdEndpoints.admin.aktifSupplier(idSupplier), { aktif });
+        await refreshBootstrap();
+        pushToast({
+          type: 'success',
+          title: aktif ? 'Supplier Diaktifkan' : 'Supplier Dinonaktifkan',
+          message: 'Status supplier berhasil diperbarui.',
+        });
+        return { ok: true };
+      } catch (error) {
+        return {
+          ok: false,
+          error: error instanceof Error ? error.message : 'Gagal mengubah status supplier.',
+        };
+      }
+    },
+    [pushToast, refreshBootstrap]
+  );
+
+  const createSupplierPurchase = useCallback(
+    async (payload: {
+      idCabang?: number;
+      idSupplier: number;
+      tanggalBeli: string;
+      catatan?: string;
+      items: Array<{ idItem: number; jumlah: number; hargaSatuan: number }>;
+    }) => {
+      try {
+        const res = await postApi<{ nomor_pembelian: string }>(
+          TsdEndpoints.admin.buatPembelianSupplier,
+          {
+            ...(payload.idCabang ? { id_cabang: payload.idCabang } : {}),
+            id_supplier: payload.idSupplier,
+            tanggal_beli: payload.tanggalBeli,
+            catatan: payload.catatan?.trim() || null,
+            items: payload.items.map((it) => ({
+              id_item: it.idItem,
+              jumlah: it.jumlah.toFixed(3),
+              harga_satuan: it.hargaSatuan.toFixed(2),
+            })),
+          }
+        );
+        await refreshBootstrap();
+        pushToast({
+          type: 'success',
+          title: 'Restock Supplier Tersimpan',
+          message: `Nomor pembelian ${res.nomor_pembelian} berhasil dicatat dan stok cabang telah bertambah.`,
+        });
+        return { ok: true, nomorPembelian: res.nomor_pembelian };
+      } catch (error) {
+        return {
+          ok: false,
+          error: error instanceof Error ? error.message : 'Gagal mencatat pembelian supplier.',
+        };
+      }
+    },
+    [pushToast, refreshBootstrap]
+  );
+
+  const saveEmployee = useCallback(
+    async (payload: {
+      id?: number;
+      kodePegawai: string;
+      namaLengkap: string;
+      email: string;
+      noKontak?: string;
+      jabatan: JabatanPegawai;
+      idCabang: number | null;
+      gajiPokok: number;
+      tanggalMasuk: string;
+      noRekening?: string;
+      aktif?: boolean;
+    }) => {
+      try {
+        if (payload.id) {
+          await mutateApi('PUT', TsdEndpoints.admin.ubahPegawai(payload.id), {
+            nama_lengkap: payload.namaLengkap.trim(),
+            no_kontak: payload.noKontak?.trim() || null,
+            jabatan: payload.jabatan,
+            id_cabang: payload.idCabang,
+            gaji_pokok: payload.gajiPokok.toFixed(2),
+            tanggal_masuk: payload.tanggalMasuk,
+            no_rekening: payload.noRekening?.trim() || null,
+            aktif: payload.aktif ?? true,
+          });
+        } else {
+          await postApi(TsdEndpoints.admin.buatPegawai, {
+            kode_pegawai: payload.kodePegawai.trim().toUpperCase(),
+            nama_lengkap: payload.namaLengkap.trim(),
+            email: payload.email.trim().toLowerCase(),
+            no_kontak: payload.noKontak?.trim() || null,
+            jabatan: payload.jabatan,
+            id_cabang: payload.idCabang,
+            gaji_pokok: payload.gajiPokok.toFixed(2),
+            tanggal_masuk: payload.tanggalMasuk,
+            no_rekening: payload.noRekening?.trim() || null,
+          });
+        }
+        await refreshBootstrap();
+        pushToast({
+          type: 'success',
+          title: payload.id ? 'Data Pegawai Diperbarui' : 'Pegawai Ditambahkan',
+          message: `${payload.namaLengkap.trim()} (${payload.jabatan}) berhasil disimpan.`,
+        });
+        return { ok: true };
+      } catch (error) {
+        return {
+          ok: false,
+          error: error instanceof Error ? error.message : 'Gagal menyimpan data pegawai.',
+        };
+      }
+    },
+    [pushToast, refreshBootstrap]
+  );
+
+  const createPayroll = useCallback(
+    async (payload: {
+      idPegawai: number;
+      periode: string;
+      gajiPokok: number;
+      tunjangan: number;
+      potongan: number;
+      metodeBayar: 'TRANSFER' | 'TUNAI';
+      catatan?: string;
+    }) => {
+      try {
+        const res = await postApi<{ nomor_slip: string }>(
+          TsdEndpoints.admin.buatPenggajian,
+          {
+            id_pegawai: payload.idPegawai,
+            periode: payload.periode,
+            gaji_pokok: payload.gajiPokok.toFixed(2),
+            tunjangan: payload.tunjangan.toFixed(2),
+            potongan: payload.potongan.toFixed(2),
+            metode_bayar: payload.metodeBayar,
+            catatan: payload.catatan?.trim() || null,
+          }
+        );
+        await refreshBootstrap();
+        pushToast({
+          type: 'success',
+          title: 'Slip Gaji Dibuat',
+          message: `Slip gaji ${res.nomor_slip} berhasil dicatat.`,
+        });
+        return { ok: true, nomorSlip: res.nomor_slip };
+      } catch (error) {
+        return {
+          ok: false,
+          error: error instanceof Error ? error.message : 'Gagal membuat slip gaji.',
+        };
+      }
+    },
+    [pushToast, refreshBootstrap]
+  );
+
+  const markPayrollPaid = useCallback(
+    async (idPenggajian: number, metodeBayar?: 'TRANSFER' | 'TUNAI') => {
+      try {
+        await mutateApi('PATCH', TsdEndpoints.admin.bayarPenggajian(idPenggajian), {
+          ...(metodeBayar ? { metode_bayar: metodeBayar } : {}),
+        });
+        await refreshBootstrap();
+        pushToast({
+          type: 'success',
+          title: 'Gaji Dibayarkan',
+          message: 'Status slip gaji berhasil diperbarui menjadi Dibayar.',
+        });
+        return { ok: true };
+      } catch (error) {
+        return {
+          ok: false,
+          error: error instanceof Error ? error.message : 'Gagal memperbarui status gaji.',
+        };
+      }
+    },
+    [pushToast, refreshBootstrap]
   );
 
   const cancelOrderByCustomer = useCallback(
@@ -1844,7 +2288,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         order.stokSudahDipotong &&
         (order.statusPesanan === 'Mulai Dimasak' ||
           order.statusPesanan === 'Sedang Dipacking' ||
-          order.statusPesanan === 'Siap Diambil');
+          order.statusPesanan === 'Siap Diambil' ||
+          order.statusPesanan === 'Sedang Dikirim');
 
       const summaryParts: string[] = [];
       if (shouldRestock) summaryParts.push('stok bahan/kemasan dikembalikan');
@@ -1900,7 +2345,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       simulateSessionExpired,
       resetCustomerPassword,
       persenDp,
+      branches,
       operationalSettings,
+      operationalSettingsByBranch,
       effectiveStoreStatus,
       saveOperationalSettings,
       products,
@@ -1932,7 +2379,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       recordCashPayment,
       advanceOrderStatus,
       cancelOrderByCustomer,
+      updateOrderPickupDate,
       cancelOrderByAdmin,
+      suppliers,
+      supplierPurchases,
+      saveSupplier,
+      setSupplierActive,
+      createSupplierPurchase,
+      employees,
+      payrolls,
+      saveEmployee,
+      createPayroll,
+      markPayrollPaid,
       toasts,
       pushToast,
       dismissToast,
@@ -1954,7 +2412,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       simulateSessionExpired,
       resetCustomerPassword,
       persenDp,
+      branches,
       operationalSettings,
+      operationalSettingsByBranch,
       effectiveStoreStatus,
       saveOperationalSettings,
       products,
@@ -1986,7 +2446,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       recordCashPayment,
       advanceOrderStatus,
       cancelOrderByCustomer,
+      updateOrderPickupDate,
       cancelOrderByAdmin,
+      suppliers,
+      supplierPurchases,
+      saveSupplier,
+      setSupplierActive,
+      createSupplierPurchase,
+      employees,
+      payrolls,
+      saveEmployee,
+      createPayroll,
+      markPayrollPaid,
       toasts,
       pushToast,
       dismissToast,

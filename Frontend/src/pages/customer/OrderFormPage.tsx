@@ -20,12 +20,13 @@ import {
   TimePicker,
 } from '../../components/ui/FormControls';
 import { useApp } from '../../context/AppContext';
-import type { MenuAddonGroup, OrderChannel, Product } from '../../types/domain';
+import type { DeliveryMethod, MenuAddonGroup, OrderChannel, Product } from '../../types/domain';
 import {
   addDaysIso,
   formatRupiah,
   getTodayWibDate,
   getWibParts,
+  isAtLeastHoursFromNowWib,
   isValidIndonesianPhone,
 } from '../../utils/format';
 
@@ -54,6 +55,7 @@ function getDefaultAddonIdsForProduct(product?: Product): number[] {
 export const OrderFormPage: React.FC = () => {
   const {
     currentUser,
+    branches,
     products,
     persenDp,
     effectiveStoreStatus,
@@ -79,10 +81,26 @@ export const OrderFormPage: React.FC = () => {
 
   const todayWib = getTodayWibDate();
   const tomorrowWib = addDaysIso(todayWib, 1);
+  const defaultOnlineDate = isAtLeastHoursFromNowWib(tomorrowWib, '12:00', 24)
+    ? tomorrowWib
+    : addDaysIso(todayWib, 2);
 
   const [kanalState, setKanalState] = useState<OrderChannel>(initialChannel);
   const kanal: OrderChannel = isStaff ? kanalState : 'Online';
   const setKanal = setKanalState;
+  const isAdmin = currentUser?.role === 'Admin';
+  const [selectedBranchId, setSelectedBranchId] = useState<number>(() =>
+    isAdmin && currentUser?.idCabang ? currentUser.idCabang : (branches[0]?.id ?? 1)
+  );
+  const activeBranchId = isAdmin && currentUser?.idCabang ? currentUser.idCabang : selectedBranchId;
+  const selectedBranch = useMemo(
+    () => branches.find((b) => b.id === activeBranchId) ?? branches[0],
+    [activeBranchId, branches]
+  );
+  const isSelectedBranchOpen = selectedBranch
+    ? selectedBranch.statusOperasional !== 'TUTUP'
+    : effectiveStoreStatus.isOpen;
+  const effectiveDpPercent = selectedBranch?.persenDp ?? persenDp;
   const isCustomerOnline =
     currentUser?.role === 'Customer' && kanal === 'Online';
   const isPhoneLocked = isCustomerOnline && Boolean(currentUser?.noKontak);
@@ -98,9 +116,11 @@ export const OrderFormPage: React.FC = () => {
       : ''
   );
   const [tanggalAcara, setTanggalAcara] = useState(() =>
-    initialChannel === 'Datang Langsung' ? todayWib : tomorrowWib
+    initialChannel === 'Datang Langsung' ? todayWib : defaultOnlineDate
   );
   const [waktuAcara, setWaktuAcara] = useState('12:00');
+  const [metodePengambilan, setMetodePengambilan] = useState<DeliveryMethod>('Ambil Sendiri');
+  const [alamatPengiriman, setAlamatPengiriman] = useState('');
   const [catatan, setCatatan] = useState('');
 
   const [rows, setRows] = useState<LineDraft[]>(() => {
@@ -182,7 +202,7 @@ export const OrderFormPage: React.FC = () => {
     () => parsedLines.reduce((sum, l) => sum + l.subtotal, 0),
     [parsedLines]
   );
-  const dpMinimum = Math.ceil(totalHarga * (persenDp / 100));
+  const dpMinimum = Math.ceil(totalHarga * (effectiveDpPercent / 100));
 
   const addRow = () => {
     const unused =
@@ -246,9 +266,9 @@ export const OrderFormPage: React.FC = () => {
     e.preventDefault();
     setSubmitError('');
 
-    if (!effectiveStoreStatus.isOpen) {
+    if (!isSelectedBranchOpen) {
       setSubmitError(
-        'Pemesanan sedang tutup. Isian formulir Anda tetap dipertahankan hingga pemesanan dibuka kembali.'
+        `Pemesanan di ${selectedBranch?.nama ?? 'cabang ini'} sedang tutup. Isian formulir Anda tetap dipertahankan hingga pemesanan dibuka kembali.`
       );
       return;
     }
@@ -266,9 +286,9 @@ export const OrderFormPage: React.FC = () => {
 
     if (!tanggalAcara) {
       nextErrors.tanggalAcara = 'Tanggal acara wajib dipilih.';
-    } else if (kanal === 'Online' && tanggalAcara < tomorrowWib) {
+    } else if (kanal === 'Online' && !isAtLeastHoursFromNowWib(tanggalAcara, waktuAcara || '00:00', 24)) {
       nextErrors.tanggalAcara =
-        'Pesanan online minimal untuk besok (H+1) dalam waktu WIB.';
+        'Jadwal acara pesanan online minimal 24 jam dari sekarang (WIB).';
     } else if (kanal === 'Datang Langsung') {
       if (tanggalAcara < todayWib) {
         nextErrors.tanggalAcara = 'Tanggal acara tidak boleh di masa lalu.';
@@ -282,6 +302,10 @@ export const OrderFormPage: React.FC = () => {
 
     if (!waktuAcara) {
       nextErrors.waktuAcara = 'Waktu acara wajib dipilih.';
+    }
+
+    if (metodePengambilan === 'Delivery' && alamatPengiriman.trim().length < 5) {
+      nextErrors.alamatPengiriman = 'Alamat pengiriman wajib diisi minimal 5 karakter.';
     }
 
     if (catatan.length > 500) {
@@ -320,9 +344,12 @@ export const OrderFormPage: React.FC = () => {
     setIsSubmitting(true);
     try {
       const res = await createOrder({
+        idCabang: activeBranchId,
         namaPelanggan,
         noKontak,
         kanal,
+        metodePengambilan,
+        alamatPengiriman: metodePengambilan === 'Delivery' ? alamatPengiriman : undefined,
         tanggalAcara,
         waktuAcara,
         catatan,
@@ -361,13 +388,13 @@ export const OrderFormPage: React.FC = () => {
           </p>
         </div>
 
-        {!effectiveStoreStatus.isOpen && (
+        {!isSelectedBranchOpen && (
           <div className="mb-6">
             <StoreStatusBanner status={effectiveStoreStatus} showMode={isStaff} />
           </div>
         )}
 
-        {!effectiveStoreStatus.isOpen && (
+        {!isSelectedBranchOpen && (
           <div
             role="alert"
             className="mb-6 flex items-start gap-3 rounded-xl border border-[#FECDCA] bg-[#FEF3F2] p-4 text-sm text-[#B42318]"
@@ -375,10 +402,10 @@ export const OrderFormPage: React.FC = () => {
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
             <div>
               <p className="font-bold">
-                Pembuatan pesanan dinonaktifkan sementara
+                Pembuatan pesanan di {selectedBranch?.nama ?? 'cabang ini'} dinonaktifkan sementara
               </p>
               <p className="mt-0.5 text-xs">
-                Toko sedang tutup. Seluruh isian yang sudah Anda ketik tetap
+                Cabang sedang tutup. Seluruh isian yang sudah Anda ketik tetap
                 dipertahankan di halaman ini dan tidak akan hilang.
               </p>
             </div>
@@ -438,6 +465,60 @@ export const OrderFormPage: React.FC = () => {
               </section>
             )}
 
+            {/* Section 0: Pilih Cabang / Toko */}
+            {branches.length > 0 && (
+              <section className="card-editorial rounded-2xl p-5 sm:p-6">
+                <h2 className="font-brand text-lg font-semibold text-[#1D2820]">
+                  Pilih Cabang Efdi Kitchen
+                </h2>
+                <p className="mt-0.5 text-xs text-[#525E54]">
+                  {isAdmin
+                    ? 'Pesanan otomatis tercatat pada cabang tempat Anda bertugas.'
+                    : 'Pilih lokasi dapur/toko yang paling dekat atau sesuai untuk pesanan Anda.'}
+                </p>
+                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {branches.map((branch) => {
+                    const selected = activeBranchId === branch.id;
+                    const isOpen = branch.statusOperasional !== 'TUTUP';
+                    return (
+                      <button
+                        key={branch.id}
+                        type="button"
+                        disabled={isAdmin && branch.id !== activeBranchId}
+                        onClick={() => setSelectedBranchId(branch.id)}
+                        className={`rounded-xl border p-4 text-left transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                          selected
+                            ? 'border-[#205236] bg-[#EBF3EA]/70 ring-1 ring-[#205236]'
+                            : 'border-[#CFC9BC] bg-white hover:border-[#205236]/60'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-sm text-[#1D2820]">
+                            {branch.nama}
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                              isOpen
+                                ? 'bg-[#E6F4EA] text-[#137333]'
+                                : 'bg-[#FEF3F2] text-[#B42318]'
+                            }`}
+                          >
+                            {isOpen ? 'Buka' : 'Tutup'}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-[#525E54]">{branch.alamat}</p>
+                        {branch.noKontak && (
+                          <p className="mt-0.5 text-[11px] text-[#525E54] tabular-nums">
+                            Kontak: {branch.noKontak}
+                          </p>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
             {/* Section 1: Data Pemesan */}
             <section className="card-editorial rounded-2xl p-5 sm:p-6">
               <h2 className="font-brand text-lg font-semibold text-[#1D2820]">
@@ -484,6 +565,58 @@ export const OrderFormPage: React.FC = () => {
                   className={isPhoneLocked ? 'bg-[#F4F2EC] text-[#525E54] cursor-default' : ''}
                   error={errors.noKontak}
                 />
+              </div>
+
+              {/* Metode Pengambilan: Ambil Sendiri vs Delivery */}
+              <div className="mt-5 border-t border-[#EFECE4] pt-4 space-y-3">
+                <div>
+                  <p className="text-sm font-semibold text-[#1D2820]">
+                    Metode Pengambilan / Pengiriman
+                  </p>
+                  <p className="text-xs text-[#525E54]">
+                    Delivery gratis ongkir khusus wilayah Kota {selectedBranch?.kota ?? 'Solo'}.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {(['Ambil Sendiri', 'Delivery'] as DeliveryMethod[]).map((method) => {
+                    const active = metodePengambilan === method;
+                    return (
+                      <button
+                        key={method}
+                        type="button"
+                        onClick={() => setMetodePengambilan(method)}
+                        className={`rounded-xl border p-3.5 text-left transition-all cursor-pointer ${
+                          active
+                            ? 'border-[#205236] bg-[#EBF3EA]/70 ring-1 ring-[#205236]'
+                            : 'border-[#CFC9BC] bg-white hover:border-[#205236]/60'
+                        }`}
+                      >
+                        <p className="text-sm font-semibold text-[#1D2820]">
+                          {method === 'Ambil Sendiri'
+                            ? 'Ambil Sendiri di Cabang'
+                            : 'Delivery (Gratis Ongkir)'}
+                        </p>
+                        <p className="mt-0.5 text-xs text-[#525E54]">
+                          {method === 'Ambil Sendiri'
+                            ? `Diambil langsung di ${selectedBranch?.nama ?? 'cabang terpilih'}`
+                            : `Khusus pengantaran area Kota ${selectedBranch?.kota ?? 'Solo'}`}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+                {metodePengambilan === 'Delivery' && (
+                  <Textarea
+                    id="order-alamat-kirim"
+                    label={`Alamat Pengiriman (Wilayah Kota ${selectedBranch?.kota ?? 'Solo'})`}
+                    required
+                    rows={2}
+                    value={alamatPengiriman}
+                    onChange={(e) => setAlamatPengiriman(e.target.value)}
+                    placeholder="Contoh: Jl. Slamet Riyadi No. 123, Laweyan, Solo (Patokan depan ...)"
+                    error={errors.alamatPengiriman}
+                  />
+                )}
               </div>
             </section>
 
@@ -788,7 +921,7 @@ export const OrderFormPage: React.FC = () => {
                 </div>
                 <div className="flex items-center justify-between rounded-xl bg-[#EBF3EA] px-3.5 py-2.5">
                   <span className="text-xs font-semibold text-[#205236] tabular-nums">
-                    DP Minimum ({persenDp}%)
+                    DP Minimum ({effectiveDpPercent}%)
                   </span>
                   <span className="text-sm font-bold text-[#205236] tabular-price">
                     {formatRupiah(dpMinimum)}
@@ -804,7 +937,7 @@ export const OrderFormPage: React.FC = () => {
                 type="submit"
                 variant="primary"
                 loading={isSubmitting}
-                disabled={!effectiveStoreStatus.isOpen || isSubmitting}
+                disabled={!isSelectedBranchOpen || isSubmitting}
                 className="mt-5 w-full"
               >
                 <ShoppingBag className="h-4 w-4" aria-hidden="true" />
@@ -831,7 +964,7 @@ export const OrderFormPage: React.FC = () => {
                 type="submit"
                 variant="primary"
                 loading={isSubmitting}
-                disabled={!effectiveStoreStatus.isOpen || isSubmitting}
+                disabled={!isSelectedBranchOpen || isSubmitting}
                 className="shrink-0"
               >
                 <ShoppingBag className="h-4 w-4" aria-hidden="true" />

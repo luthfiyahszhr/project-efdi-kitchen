@@ -16,7 +16,7 @@ import {
 } from '../../utils/format';
 
 export const AdminReportsPage: React.FC = () => {
-  const { currentUser, orders, payments, getRemainingBalance } = useApp();
+  const { currentUser, branches, orders, payments, getRemainingBalance } = useApp();
 
   const todayIso = getTodayWibDate();
   const currentMonth = todayIso.slice(0, 7);
@@ -24,6 +24,7 @@ export const AdminReportsPage: React.FC = () => {
   const [periodType, setPeriodType] = useState<'Harian' | 'Bulanan'>('Bulanan');
   const [selectedDay, setSelectedDay] = useState(todayIso);
   const [selectedMonth, setSelectedMonth] = useState(currentMonth);
+  const [branchFilter, setBranchFilter] = useState<string>('ALL');
 
   const matchesPeriod = (isoOrTimestamp?: string) => {
     if (!isoOrTimestamp) return false;
@@ -35,8 +36,16 @@ export const AdminReportsPage: React.FC = () => {
   };
 
   const reportData = useMemo(() => {
+    const branchIdFilter = branchFilter === 'ALL' ? null : Number(branchFilter);
+    const scopedOrders = branchIdFilter
+      ? orders.filter((o) => o.idCabang === branchIdFilter)
+      : orders;
+    const scopedPayments = branchIdFilter
+      ? payments.filter((p) => p.idCabang === branchIdFilter)
+      : payments;
+
     // 1. Total Penjualan: Pesanan Selesai berdasarkan tanggal selesai
-    const completedOrders = orders.filter(
+    const completedOrders = scopedOrders.filter(
       (o) =>
         o.statusPesanan === 'Pesanan Selesai' &&
         matchesPeriod(o.selesaiPada ?? o.tanggalAcara)
@@ -48,7 +57,7 @@ export const AdminReportsPage: React.FC = () => {
 
     // 2. Total Diterima: Pembayaran Diterima berdasarkan tanggal verifikasi
     //    (termasuk pembayaran diterima dari pesanan yang kemudian dibatalkan!)
-    const acceptedPayments = payments.filter(
+    const acceptedPayments = scopedPayments.filter(
       (p) =>
         p.status === 'Diterima' &&
         matchesPeriod(p.diverifikasiPada ?? p.waktuUnggah)
@@ -56,7 +65,7 @@ export const AdminReportsPage: React.FC = () => {
     const totalDiterima = acceptedPayments.reduce((s, p) => s + p.nominal, 0);
 
     // 3. Piutang: Saldo pesanan belum lunas & tidak dibatalkan berdasarkan tanggal acara
-    const receivableOrders = orders.filter(
+    const receivableOrders = scopedOrders.filter(
       (o) =>
         o.statusPesanan !== 'Dibatalkan' &&
         o.statusPembayaran !== 'Lunas' &&
@@ -69,7 +78,7 @@ export const AdminReportsPage: React.FC = () => {
 
     // Table rows: orders relevant to the period (by event date, completion date, or verified payment date)
     const paymentOrderIds = new Set(acceptedPayments.map((p) => p.pesananId));
-    const tableOrders = orders.filter(
+    const tableOrders = scopedOrders.filter(
       (o) =>
         matchesPeriod(o.tanggalAcara) ||
         (o.statusPesanan === 'Pesanan Selesai' &&
@@ -85,7 +94,7 @@ export const AdminReportsPage: React.FC = () => {
       tableOrders,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orders, payments, periodType, selectedDay, selectedMonth, getRemainingBalance]);
+  }, [orders, payments, branchFilter, periodType, selectedDay, selectedMonth, getRemainingBalance]);
 
   if (currentUser?.role !== 'Owner') {
     return (
@@ -102,6 +111,25 @@ export const AdminReportsPage: React.FC = () => {
     <AdminLayout
       title="Rekap Laporan Transaksi"
       subtitle="Ringkasan Laporan Penjualan."
+      actions={
+        branches.length > 0 ? (
+          <select
+            aria-label="Filter cabang laporan"
+            value={branchFilter}
+            onChange={(e) => setBranchFilter(e.target.value)}
+            className="min-h-[38px] rounded-[10px] border border-white/25 bg-white/10 px-3 text-xs font-semibold text-white focus:outline-none cursor-pointer"
+          >
+            <option value="ALL" className="text-[#1D2820]">
+              Semua Cabang
+            </option>
+            {branches.map((b) => (
+              <option key={b.id} value={String(b.id)} className="text-[#1D2820]">
+                {b.nama}
+              </option>
+            ))}
+          </select>
+        ) : undefined
+      }
     >
       {/* Period Selector */}
       <section className="rounded-2xl border border-[#DCE5DA] bg-white p-5">

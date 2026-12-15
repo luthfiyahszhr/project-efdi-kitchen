@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -14,6 +14,7 @@ import {
   PlusCircle,
   Settings,
   ShieldCheck,
+  Truck,
   Users,
 } from 'lucide-react';
 import { AdminLayout } from '../../components/layout/AdminLayout';
@@ -31,6 +32,7 @@ import {
 export const AdminDashboardPage: React.FC = () => {
   const {
     currentUser,
+    branches,
     effectiveStoreStatus,
     inventory,
     orders,
@@ -42,30 +44,54 @@ export const AdminDashboardPage: React.FC = () => {
   const wib = getWibParts(new Date());
   const todayIso = getTodayWibDate();
   const isOwner = currentUser?.role === 'Owner';
+  const [ownerBranchFilter, setOwnerBranchFilter] = useState<string>('ALL');
+
+  const scopedOrders = useMemo(() => {
+    if (!isOwner || ownerBranchFilter === 'ALL') return orders;
+    const bid = Number(ownerBranchFilter);
+    return orders.filter((o) => o.idCabang === bid);
+  }, [isOwner, orders, ownerBranchFilter]);
+
+  const scopedPayments = useMemo(() => {
+    if (!isOwner || ownerBranchFilter === 'ALL') return payments;
+    const bid = Number(ownerBranchFilter);
+    return payments.filter((p) => p.idCabang === bid);
+  }, [isOwner, payments, ownerBranchFilter]);
+
+  const scopedInventory = useMemo(() => {
+    if (!isOwner || ownerBranchFilter === 'ALL') return inventory;
+    const bid = Number(ownerBranchFilter);
+    return inventory.map((item) => {
+      const match = item.stokCabang?.find((s) => s.idCabang === bid);
+      return match
+        ? { ...item, stok: match.stok, batasMinimum: match.batasMinimum }
+        : item;
+    });
+  }, [inventory, isOwner, ownerBranchFilter]);
 
   const lowStockItems = useMemo(
     () =>
-      inventory
+      scopedInventory
         .filter((i) => i.batasMinimum !== null && i.stok <= i.batasMinimum)
         .sort(
           (a, b) =>
             (b.batasMinimum ?? 0) - b.stok - ((a.batasMinimum ?? 0) - a.stok)
         ),
-    [inventory]
+    [scopedInventory]
   );
 
   const unsetMinItems = useMemo(
-    () => inventory.filter((i) => i.batasMinimum === null),
-    [inventory]
+    () => scopedInventory.filter((i) => i.batasMinimum === null),
+    [scopedInventory]
   );
 
-  const todayOrdersCount = orders.filter(
+  const todayOrdersCount = scopedOrders.filter(
     (o) => o.tanggalAcara === todayIso && o.statusPesanan !== 'Dibatalkan'
   ).length;
-  const newOrdersCount = orders.filter(
+  const newOrdersCount = scopedOrders.filter(
     (o) => o.statusPesanan === 'Pesanan Baru'
   ).length;
-  const pendingPaymentsCount = payments.filter(
+  const pendingPaymentsCount = scopedPayments.filter(
     (p) => p.status === 'Menunggu Verifikasi'
   ).length;
 
@@ -79,21 +105,21 @@ export const AdminDashboardPage: React.FC = () => {
         : getWibParts(isoOrTs).isoDate;
       return d.slice(0, 7) === currentMonth;
     };
-    const penjualan = orders
+    const penjualan = scopedOrders
       .filter(
         (o) =>
           o.statusPesanan === 'Pesanan Selesai' &&
           matchMonth(o.selesaiPada ?? o.tanggalAcara)
       )
       .reduce((s, o) => s + o.totalHarga, 0);
-    const diterima = payments
+    const diterima = scopedPayments
       .filter(
         (p) =>
           p.status === 'Diterima' &&
           matchMonth(p.diverifikasiPada ?? p.waktuUnggah)
       )
       .reduce((s, p) => s + p.nominal, 0);
-    const piutang = orders
+    const piutang = scopedOrders
       .filter(
         (o) =>
           o.statusPesanan !== 'Dibatalkan' &&
@@ -102,7 +128,7 @@ export const AdminDashboardPage: React.FC = () => {
       )
       .reduce((s, o) => s + getRemainingBalance(o), 0);
     return { penjualan, diterima, piutang };
-  }, [isOwner, orders, payments, todayIso, getRemainingBalance]);
+  }, [isOwner, scopedOrders, scopedPayments, todayIso, getRemainingBalance]);
 
   const shortcuts = [
     {
@@ -130,16 +156,22 @@ export const AdminDashboardPage: React.FC = () => {
       icon: Boxes,
     },
     {
-      to: '/admin/produk',
-      label: 'Kelola Katalog',
-      desc: 'Paket & komposisi per porsi',
-      icon: Package,
+      to: '/admin/pembelian-supplier',
+      label: 'Restock Supplier',
+      desc: 'Catat barang masuk dari supplier',
+      icon: Truck,
     },
     {
       to: '/admin/pengaturan',
       label: 'Pengaturan Operasional',
       desc: 'Jadwal & mode pemesanan',
       icon: Settings,
+    },
+    {
+      to: '/admin/pegawai',
+      label: 'Pegawai & Penggajian',
+      desc: 'Daftar pegawai cabang & status gaji',
+      icon: Users,
     },
     {
       to: '/admin/customer',
@@ -149,6 +181,18 @@ export const AdminDashboardPage: React.FC = () => {
     },
     ...(isOwner
       ? [
+          {
+            to: '/admin/produk',
+            label: 'Kelola Katalog',
+            desc: 'Paket & komposisi per porsi',
+            icon: Package,
+          },
+          {
+            to: '/admin/supplier',
+            label: 'Master Supplier',
+            desc: 'Kelola pemasok (khusus Owner)',
+            icon: Truck,
+          },
           {
             to: '/admin/laporan',
             label: 'Rekap Laporan Transaksi',
@@ -185,7 +229,11 @@ export const AdminDashboardPage: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide text-[#245C3D]">
-              Halo, {currentUser?.namaLengkap} ({currentUser?.role})
+              Halo, {currentUser?.namaLengkap} ({currentUser?.role}
+              {currentUser?.role === 'Admin' && currentUser.namaCabang
+                ? ` • ${currentUser.namaCabang}`
+                : ''}
+              )
             </p>
             <h2 className="mt-1 text-xl font-bold text-[#243128]">
               Ringkasan Operasional Efdi Kitchen
@@ -197,6 +245,21 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {isOwner && branches.length > 0 && (
+              <select
+                aria-label="Filter cabang dashboard"
+                value={ownerBranchFilter}
+                onChange={(e) => setOwnerBranchFilter(e.target.value)}
+                className="min-h-[38px] rounded-[10px] border border-[#CFC9BC] bg-[#FBF9F5] px-3 text-xs font-semibold text-[#1D2820] focus:border-[#205236] focus:bg-white focus:outline-none cursor-pointer"
+              >
+                <option value="ALL">Semua Cabang</option>
+                {branches.map((b) => (
+                  <option key={b.id} value={String(b.id)}>
+                    {b.nama}
+                  </option>
+                ))}
+              </select>
+            )}
             <Button
               variant="outline"
               size="sm"

@@ -40,6 +40,12 @@ export const NotaModal: React.FC<{
             <p className="text-xs text-[#525E54]">
               Nota Digital Pemesanan Katering
             </p>
+            {order.namaCabang && (
+              <p className="mt-1 text-xs font-semibold text-[#205236]">
+                {order.namaCabang}
+                {order.alamatCabang ? ` — ${order.alamatCabang}` : ''}
+              </p>
+            )}
           </div>
           <div className="text-left sm:text-right">
             <p className="code-reference text-sm font-bold text-[#1D2820]">
@@ -61,6 +67,16 @@ export const NotaModal: React.FC<{
             <p className="text-xs text-[#525E54] tabular-nums">
               {order.noKontak} • {order.kanal}
             </p>
+            <p className="text-xs font-medium text-[#205236]">
+              {order.metodePengambilan === 'Delivery'
+                ? 'Delivery (Gratis Ongkir)'
+                : 'Ambil Sendiri di Cabang'}
+            </p>
+            {order.metodePengambilan === 'Delivery' && order.alamatPengiriman && (
+              <p className="text-xs text-[#525E54]">
+                Alamat Kirim: {order.alamatPengiriman}
+              </p>
+            )}
           </div>
           <div className="space-y-1">
             <p className="text-xs text-[#525E54]">Jadwal Acara / Pengambilan</p>

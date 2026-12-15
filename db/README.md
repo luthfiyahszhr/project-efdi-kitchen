@@ -6,12 +6,13 @@ Skrip ini berisi inisialisasi skema dan data *seed* untuk sistem manajemen pemes
 Jalankan berurutan menggunakan **SQL Server Management Studio (SSMS)**. `01-create-database-and-user.sql` membuat database; skema baru juga dapat membuatnya jika belum ada.
 
 ## Ringkasan Data Seed
-* **Total Tabel (19):** 18 tabel bisnis dan `ApiSession` untuk sesi API.
+* **Total Tabel (21):** 20 tabel bisnis (termasuk `cabang` dan `stok_cabang`) dan `ApiSession` untuk sesi API.
+* **Cabang & Akun Admin:** 2 lokasi (`Efdi Kitchen Pusat` & `Efdi Kitchen Cabang 1`), masing-masing dipegang 1 Admin (`admin1@efdikitchen.local` untuk Pusat dan `admin2@efdikitchen.local` untuk Cabang 1), plus 1 Owner (`owner@efdikitchen.local`).
 * **Data Transaksi (18 pesanan):** tiga contoh pesanan online, 14 transaksi historis datang langsung, dan satu pesanan contoh yang dibatalkan; tersedia 18 nota dan 32 pembayaran.
-* **Katalog & Inventaris:** 34 produk, 22 item, tiga grup add-on, dan 19 opsi add-on.
+* **Katalog & Inventaris:** 34 produk (global), 22 item inventaris (44 baris stok per cabang di `stok_cabang`), tiga grup add-on, dan 19 opsi add-on.
 
 ## Catatan untuk Tim Backend
-* **Password Placeholder:** Nilai kolom `password_hash` pada tabel `Pengguna` (`owner@efdikitchen.local`, `admin1@efdikitchen.local`, `budi.santoso@gmail.com`, dan `siti.aminah@gmail.com`) masih berupa string *placeholder*. Silakan timpa dengan hash `bcrypt` asli setelah modul autentikasi/register selesai dibuat.
+* **Password Placeholder:** Nilai kolom `password_hash` pada tabel `Pengguna` (`owner@efdikitchen.local`, `admin1@efdikitchen.local`, `admin2@efdikitchen.local`, `budi.santoso@gmail.com`, dan `siti.aminah@gmail.com`) masih berupa string *placeholder*. Silakan timpa dengan hash `bcrypt` asli setelah modul autentikasi/register selesai dibuat.
 * **Identity Insert:** Blok `SET IDENTITY_INSERT ... ON/OFF` menjaga ID relasi antar tabel tetap konsisten; marker seed membuat eksekusi ulang setelah sukses tidak memasukkan data lagi.
 
 ## Cara Menjalankan di SSMS

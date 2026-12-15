@@ -8,6 +8,7 @@ import {
   createOrderSchema,
   orderLookupSchema,
   paymentUploadSchema,
+  updateOrderScheduleSchema,
 } from '../validators/tsd.validator';
 import { lookupRateLimit } from '../middlewares/rateLimit';
 
@@ -26,5 +27,6 @@ router.post('/:id_pesanan/pembayaran', authenticate, positiveId, upload.single('
 router.post('/status', lookupRateLimit, authenticate, validateBody(orderLookupSchema), ctrl.orderStatus);
 router.post('/nota/unduh', lookupRateLimit, authenticate, validateBody(orderLookupSchema), ctrl.downloadNota);
 router.post('/:id_pesanan/batal', authenticate, authorize('Customer'), positiveId, validateBody(cancelOrderSchema), ctrl.cancelOrder);
+router.patch('/:id_pesanan/jadwal', authenticate, authorize('Customer'), positiveId, validateBody(updateOrderScheduleSchema), ctrl.updateOrderSchedule);
 
 export default router;

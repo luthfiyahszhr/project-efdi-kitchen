@@ -31,6 +31,8 @@ interface NeedRow {
 
 export const AdminNeedsPage: React.FC = () => {
   const {
+    currentUser,
+    branches,
     orders,
     inventory,
     computeOrderInventoryNeeds,
@@ -39,6 +41,16 @@ export const AdminNeedsPage: React.FC = () => {
   } = useApp();
   const navigate = useNavigate();
 
+  const isOwner = currentUser?.role === 'Owner';
+  const [selectedBranchId, setSelectedBranchId] = useState<number>(() =>
+    currentUser?.role === 'Admin' && currentUser.idCabang
+      ? currentUser.idCabang
+      : (branches[0]?.id ?? 1)
+  );
+  const activeBranchId = currentUser?.role === 'Admin' && currentUser.idCabang
+    ? currentUser.idCabang
+    : selectedBranchId;
+
   const [selectedDate, setSelectedDate] = useState(() => getTodayWibDate());
   const [lastCalculatedAt, setLastCalculatedAt] = useState(() =>
     new Date().toISOString()
@@ -46,7 +58,10 @@ export const AdminNeedsPage: React.FC = () => {
 
   const computeNeedsForStatus = (targetStatus: 'Pesanan Baru' | 'Menunggu DP') => {
     const matchingOrders = orders.filter(
-      (o) => o.tanggalAcara === selectedDate && o.statusPesanan === targetStatus
+      (o) =>
+        o.tanggalAcara === selectedDate &&
+        o.statusPesanan === targetStatus &&
+        (!o.idCabang || o.idCabang === activeBranchId)
     );
 
     const map = new Map<number, number>();
@@ -62,14 +77,16 @@ export const AdminNeedsPage: React.FC = () => {
     map.forEach((kebutuhan, itemId) => {
       const inv = inventory.find((i) => i.id === itemId);
       if (!inv) return;
-      const kekurangan = Number(Math.max(0, kebutuhan - inv.stok).toFixed(3));
+      const branchStock = inv.stokCabang?.find((s) => s.idCabang === activeBranchId);
+      const stokTersedia = branchStock ? branchStock.stok : inv.stok;
+      const kekurangan = Number(Math.max(0, kebutuhan - stokTersedia).toFixed(3));
       rows.push({
         itemId,
         nama: inv.nama,
         tipe: inv.tipe,
         satuan: inv.satuan,
         kebutuhan,
-        stokTersedia: inv.stok,
+        stokTersedia,
         kekurangan,
       });
     });
@@ -80,13 +97,13 @@ export const AdminNeedsPage: React.FC = () => {
   const activeNeeds = useMemo(
     () => computeNeedsForStatus('Pesanan Baru'),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [orders, computeOrderInventoryNeeds, inventory, selectedDate, lastCalculatedAt]
+    [activeBranchId, orders, computeOrderInventoryNeeds, inventory, selectedDate, lastCalculatedAt]
   );
 
   const potentialNeeds = useMemo(
     () => computeNeedsForStatus('Menunggu DP'),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [orders, computeOrderInventoryNeeds, inventory, selectedDate, lastCalculatedAt]
+    [activeBranchId, orders, computeOrderInventoryNeeds, inventory, selectedDate, lastCalculatedAt]
   );
 
   const shoppingList = useMemo(
@@ -109,6 +126,20 @@ export const AdminNeedsPage: React.FC = () => {
       subtitle="Menghitung kebutuhan bahan baku &amp; kemasan dari pesanan berstatus Pesanan Baru pada tanggal acara terpilih."
       actions={
         <div className="flex flex-wrap gap-2">
+          {isOwner && branches.length > 0 && (
+            <select
+              aria-label="Pilih cabang kebutuhan produksi"
+              value={activeBranchId}
+              onChange={(e) => setSelectedBranchId(Number(e.target.value))}
+              className="min-h-[36px] rounded-[10px] border border-white/25 bg-white/10 px-3 text-xs font-semibold text-white focus:outline-none cursor-pointer"
+            >
+              {branches.map((b) => (
+                <option key={b.id} value={b.id} className="text-[#1D2820]">
+                  {b.nama}
+                </option>
+              ))}
+            </select>
+          )}
           <Button
             variant="outline"
             size="sm"

@@ -49,7 +49,12 @@ export const catalogSearchSchema = z.object({
   return Number(value.harga_min) <= Number(value.harga_max);
 }, { path: ['harga_max'], message: 'Harga maksimum harus lebih besar atau sama dengan harga minimum' });
 
+export const optionalBranchSchema = z.object({
+  id_cabang: sqlId.optional(),
+}).strict();
+
 export const createOrderSchema = z.object({
+  id_cabang: sqlId.optional().default(1),
   nama_pelanggan: z.string().trim().min(2).max(100),
   no_kontak: z.string().regex(/^(?:08\d{8,13}|\+62[1-9]\d{7,12})$/),
   detail: z.array(z.object({
@@ -60,8 +65,18 @@ export const createOrderSchema = z.object({
   tanggal_acara: dateString,
   waktu_acara: timeString,
   kanal: z.enum(['ONLINE', 'DATANG_LANGSUNG']),
+  metode_pengambilan: z.enum(['AMBIL_SENDIRI', 'DELIVERY']).optional().default('AMBIL_SENDIRI'),
+  alamat_pengiriman: z.string().trim().max(255).nullable().optional().default(null),
   catatan: z.string().max(500).nullable().optional().default(null),
-}).strict();
+}).strict().refine((value) => {
+  if (value.metode_pengambilan === 'DELIVERY') {
+    return Boolean(value.alamat_pengiriman && value.alamat_pengiriman.trim().length >= 5);
+  }
+  return true;
+}, {
+  path: ['alamat_pengiriman'],
+  message: 'Alamat pengiriman wajib diisi minimal 5 karakter untuk metode Delivery',
+});
 
 export const paymentUploadSchema = z.object({
   jenis: z.enum(['DP', 'PELUNASAN']),
@@ -81,6 +96,11 @@ export const orderLookupSchema = z.object({
 
 export const cancelOrderSchema = z.object({
   alasan_pembatalan: z.string().trim().max(255).optional(),
+}).strict();
+
+export const updateOrderScheduleSchema = z.object({
+  tanggal_acara: dateString,
+  waktu_acara: timeString.optional(),
 }).strict();
 
 export const productFormSchema = z.object({
@@ -161,6 +181,7 @@ export const productAddonDetachSchema = z.object({
 }).strict();
 
 export const paymentSearchSchema = z.object({
+  id_cabang: sqlId.optional(),
   status: z.enum(['MENUNGGU_VERIFIKASI', 'DITERIMA', 'DITOLAK', 'VOID']).optional().default('MENUNGGU_VERIFIKASI'),
   id_pesanan: sqlId.optional(),
   ...paginationFields,
@@ -180,30 +201,36 @@ export const cashPaymentSchema = z.object({
 }).strict();
 
 export const orderSearchSchema = z.object({
+  id_cabang: sqlId.optional(),
   tanggal_acara: dateString.optional(),
   status_pesanan: z.enum(['MENUNGGU_DP', 'PESANAN_BARU', 'MULAI_DIMASAK', 'SEDANG_DIPACKING', 'SIAP_DIAMBIL', 'SELESAI', 'DIBATALKAN']).optional(),
   ...paginationFields,
 }).strict();
 
 export const orderStatusSchema = z.object({
-  status_baru: z.enum(['MULAI_DIMASAK', 'SEDANG_DIPACKING', 'SIAP_DIAMBIL', 'SELESAI', 'DIBATALKAN']),
+  status_baru: z.enum(['MULAI_DIMASAK', 'SEDANG_DIPACKING', 'SIAP_DIAMBIL', 'SEDANG_DIKIRIM', 'SELESAI', 'DIBATALKAN']),
   alasan_pembatalan: z.string().trim().min(1).max(255).optional(),
 }).strict().refine((value) => value.status_baru !== 'DIBATALKAN' || Boolean(value.alasan_pembatalan), {
   path: ['alasan_pembatalan'],
   message: 'Alasan pembatalan wajib diisi',
 });
 
-export const needsSchema = z.object({ tanggal: dateString.optional() }).strict();
+export const needsSchema = z.object({
+  id_cabang: sqlId.optional(),
+  tanggal: dateString.optional(),
+}).strict();
 
 export const inventorySearchSchema = z.object({
+  id_cabang: sqlId.optional(),
   kata_kunci: z.string().max(100).optional().default(''),
   aktif: z.boolean().optional().default(true),
   ...paginationFields,
 }).strict();
 
 export const inventoryCreateSchema = z.object({
+  id_cabang: sqlId.optional(),
   nama_item: z.string().trim().min(1).max(100),
-  tipe: z.enum(['BAHAN_BAKU', 'KEMASAN']),
+  tipe: z.enum(['BAHAN_BAKU', 'KEMASAN', 'ALAT']),
   satuan: z.enum(['kg', 'g', 'liter', 'ml', 'pcs', 'pack']),
   stok_awal: decimal(3, MAX_DECIMAL_12_3),
   batas_minimum: decimal(3, MAX_DECIMAL_12_3).nullable().optional().default(null),
@@ -211,13 +238,14 @@ export const inventoryCreateSchema = z.object({
 
 export const inventoryUpdateSchema = z.object({
   nama_item: z.string().trim().min(1).max(100),
-  tipe: z.enum(['BAHAN_BAKU', 'KEMASAN']),
+  tipe: z.enum(['BAHAN_BAKU', 'KEMASAN', 'ALAT']),
   satuan: z.enum(['kg', 'g', 'liter', 'ml', 'pcs', 'pack']),
   batas_minimum: decimal(3, MAX_DECIMAL_12_3).nullable().optional().default(null),
   aktif: z.boolean().optional().default(true),
 }).strict();
 
 export const inventoryMutationSchema = z.object({
+  id_cabang: sqlId.optional(),
   jenis_koreksi: z.enum(['TAMBAH', 'KURANG', 'KOREKSI_ABSOLUT']),
   jumlah: decimal(3, MAX_DECIMAL_12_3),
   keterangan: z.string().trim().min(1).max(255).optional(),
@@ -226,9 +254,13 @@ export const inventoryMutationSchema = z.object({
   message: 'Keterangan wajib untuk koreksi absolut',
 });
 
-export const minimumStockSchema = z.object({ batas_minimum: decimal(3, MAX_DECIMAL_12_3).nullable() }).strict();
+export const minimumStockSchema = z.object({
+  id_cabang: sqlId.optional(),
+  batas_minimum: decimal(3, MAX_DECIMAL_12_3).nullable(),
+}).strict();
 
 export const operationalSettingsSchema = z.object({
+  id_cabang: sqlId.optional(),
   mode_pemesanan: z.enum(['OTOMATIS', 'DIBUKA_MANUAL', 'DITUTUP_MANUAL']),
   persen_dp: z.number().int().min(1).max(100).optional(),
   jadwal: z.array(z.object({
@@ -245,6 +277,7 @@ export const operationalSettingsSchema = z.object({
 });
 
 export const reportSchema = z.object({
+  id_cabang: sqlId.optional(),
   periode: z.enum(['HARIAN', 'BULANAN']),
   tanggal: dateString.optional(),
   bulan: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(),
@@ -289,4 +322,89 @@ export const replyReviewSchema = z.object({
 
 export const reviewVisibilitySchema = z.object({
   tampil: z.boolean(),
+}).strict();
+
+export const supplierSearchSchema = z.object({
+  kata_kunci: z.string().max(100).optional().default(''),
+  aktif: z.boolean().optional(),
+}).strict();
+
+export const supplierFormSchema = z.object({
+  kode_supplier: z.string().trim().min(2).max(20),
+  nama_supplier: z.string().trim().min(2).max(100),
+  nama_kontak: z.string().trim().max(100).nullable().optional().default(null),
+  no_kontak: z.string().trim().regex(/^(?:08\d{8,13}|\+62[1-9]\d{7,12})$/, 'Nomor kontak harus 10–15 digit (08... atau +62...)').nullable().optional().default(null),
+  alamat: z.string().trim().max(255).nullable().optional().default(null),
+  catatan: z.string().trim().max(255).nullable().optional().default(null),
+  aktif: z.boolean().optional().default(true),
+}).strict();
+
+export const supplierActiveSchema = z.object({
+  aktif: z.boolean(),
+}).strict();
+
+export const purchaseSearchSchema = z.object({
+  id_cabang: sqlId.optional(),
+  id_supplier: sqlId.optional(),
+}).strict();
+
+export const purchaseCreateSchema = z.object({
+  id_cabang: sqlId.optional(),
+  id_supplier: sqlId,
+  tanggal_beli: dateString,
+  catatan: z.string().trim().max(255).nullable().optional().default(null),
+  items: z.array(z.object({
+    id_item: sqlId,
+    jumlah: decimal(3, MAX_DECIMAL_12_3).refine((v) => Number(v) > 0, 'Jumlah harus lebih dari 0'),
+    harga_satuan: decimal(2, MAX_DECIMAL_12_2),
+  }).strict()).min(1, 'Minimal pilih 1 item bahan/kemasan'),
+}).strict();
+
+const jabatanEnum = z.enum(['Admin', 'Koki', 'Quality Control', 'Kurir']);
+
+export const pegawaiSearchSchema = z.object({
+  id_cabang: sqlId.optional(),
+}).strict();
+
+export const pegawaiCreateSchema = z.object({
+  kode_pegawai: z.string().trim().min(2).max(20),
+  nama_lengkap: z.string().trim().min(2).max(100),
+  email: z.string().trim().email().max(150),
+  no_kontak: z.string().trim().regex(/^(?:08\d{8,13}|\+62[1-9]\d{7,12})$/).nullable().optional().default(null),
+  jabatan: jabatanEnum,
+  id_cabang: sqlId,
+  gaji_pokok: decimal(2, MAX_DECIMAL_14_2).optional(),
+  tanggal_masuk: dateString,
+  no_rekening: z.string().trim().max(50).nullable().optional().default(null),
+}).strict();
+
+export const pegawaiUpdateSchema = z.object({
+  nama_lengkap: z.string().trim().min(2).max(100),
+  no_kontak: z.string().trim().regex(/^(?:08\d{8,13}|\+62[1-9]\d{7,12})$/).nullable().optional().default(null),
+  jabatan: z.enum(['Owner', 'Admin', 'Koki', 'Quality Control', 'Kurir']),
+  id_cabang: sqlId.nullable(),
+  gaji_pokok: decimal(2, MAX_DECIMAL_14_2),
+  tanggal_masuk: dateString,
+  no_rekening: z.string().trim().max(50).nullable().optional().default(null),
+  aktif: z.boolean().optional().default(true),
+}).strict();
+
+export const penggajianSearchSchema = z.object({
+  id_cabang: sqlId.optional(),
+  periode: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(),
+  status: z.enum(['BELUM_DIBAYAR', 'DIBAYAR']).optional(),
+}).strict();
+
+export const penggajianCreateSchema = z.object({
+  id_pegawai: sqlId,
+  periode: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+  gaji_pokok: decimal(2, MAX_DECIMAL_14_2).optional(),
+  tunjangan: decimal(2, MAX_DECIMAL_14_2).optional(),
+  potongan: decimal(2, MAX_DECIMAL_14_2).optional(),
+  metode_bayar: z.enum(['TRANSFER', 'TUNAI']).optional().default('TRANSFER'),
+  catatan: z.string().trim().max(255).nullable().optional().default(null),
+}).strict();
+
+export const penggajianPaySchema = z.object({
+  metode_bayar: z.enum(['TRANSFER', 'TUNAI']).optional(),
 }).strict();

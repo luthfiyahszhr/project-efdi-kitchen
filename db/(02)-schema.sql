@@ -24,6 +24,36 @@ GO
    1. TABEL INTI
    ===================================================================== */
 
+-- 1.0 cabang (multi-toko: Efdi Kitchen Pusat, Efdi Kitchen Cabang 1, dst.)
+IF OBJECT_ID(N'dbo.cabang', N'U') IS NULL
+BEGIN
+CREATE TABLE dbo.cabang (
+    id_cabang    INT IDENTITY(1,1) NOT NULL,
+    kode_cabang  NVARCHAR(20)      NOT NULL,
+    nama_cabang  NVARCHAR(100)     NOT NULL,
+    kota         NVARCHAR(50)      NOT NULL CONSTRAINT DF_cabang_kota DEFAULT N'Solo',
+    alamat       NVARCHAR(255)     NOT NULL,
+    no_kontak    NVARCHAR(20)      NULL,
+    aktif        BIT               NOT NULL CONSTRAINT DF_cabang_aktif DEFAULT 1,
+    dibuat_pada  DATETIME2(0)      NOT NULL CONSTRAINT DF_cabang_dibuat DEFAULT SYSUTCDATETIME(),
+    diubah_pada  DATETIME2(0)      NOT NULL CONSTRAINT DF_cabang_diubah DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT PK_cabang PRIMARY KEY CLUSTERED (id_cabang),
+    CONSTRAINT UQ_cabang_kode UNIQUE (kode_cabang),
+    CONSTRAINT UQ_cabang_nama UNIQUE (nama_cabang),
+    CONSTRAINT CK_cabang_nama CHECK (LEN(LTRIM(RTRIM(nama_cabang))) >= 3),
+    CONSTRAINT CK_cabang_kontak CHECK (
+        no_kontak IS NULL
+        OR (no_kontak LIKE '08%' AND no_kontak NOT LIKE '%[^0-9]%' AND LEN(no_kontak) BETWEEN 10 AND 15)
+        OR (no_kontak LIKE '+62%' AND SUBSTRING(no_kontak, 2, LEN(no_kontak)) NOT LIKE '%[^0-9]%'
+            AND (LEN(no_kontak) - 1) BETWEEN 10 AND 15 AND SUBSTRING(no_kontak, 4, 1) <> '0')
+    )
+);
+END;
+GO
+IF COL_LENGTH(N'dbo.cabang', N'kota') IS NULL
+    ALTER TABLE dbo.cabang ADD kota NVARCHAR(50) NOT NULL CONSTRAINT DF_cabang_kota DEFAULT N'Solo';
+GO
+
 -- 1.1 pengguna
 IF OBJECT_ID(N'dbo.pengguna', N'U') IS NULL
 BEGIN
@@ -34,6 +64,7 @@ CREATE TABLE dbo.pengguna (
     no_kontak       NVARCHAR(20)       NULL,
     password_hash   NVARCHAR(255)      NOT NULL,
     role            NVARCHAR(20)       NOT NULL,
+    id_cabang       INT                NULL,
     aktif           BIT                NOT NULL CONSTRAINT DF_pengguna_aktif DEFAULT 1,
     jumlah_gagal    INT                NOT NULL CONSTRAINT DF_pengguna_gagal DEFAULT 0,
     terkunci_sampai DATETIME2(0)       NULL,
@@ -43,13 +74,153 @@ CREATE TABLE dbo.pengguna (
     CONSTRAINT UQ_pengguna_email UNIQUE (email),
     CONSTRAINT CK_pengguna_nama CHECK (LEN(nama_lengkap) >= 2),
     CONSTRAINT CK_pengguna_email CHECK (email LIKE '_%@_%._%'),
-    CONSTRAINT CK_pengguna_role CHECK (role IN ('Owner','Admin','Customer')),
-    CONSTRAINT CK_pengguna_gagal CHECK (jumlah_gagal >= 0)
+    CONSTRAINT CK_pengguna_role CHECK (role IN ('Owner','Admin','Pegawai','Customer')),
+    CONSTRAINT CK_pengguna_role_cabang CHECK (
+        (role IN ('Admin','Pegawai') AND id_cabang IS NOT NULL)
+        OR (role IN ('Owner','Customer') AND id_cabang IS NULL)
+    ),
+    CONSTRAINT CK_pengguna_gagal CHECK (jumlah_gagal >= 0),
+    CONSTRAINT FK_pengguna_cabang FOREIGN KEY (id_cabang) REFERENCES dbo.cabang(id_cabang) ON DELETE NO ACTION
 );
 END;
 GO
 IF COL_LENGTH(N'dbo.pengguna', N'no_kontak') IS NULL
     ALTER TABLE dbo.pengguna ADD no_kontak NVARCHAR(20) NULL;
+GO
+IF COL_LENGTH(N'dbo.pengguna', N'id_cabang') IS NULL
+    ALTER TABLE dbo.pengguna ADD id_cabang INT NULL;
+GO
+IF EXISTS (SELECT 1 FROM dbo.pengguna WHERE role = 'Admin' AND id_cabang IS NULL)
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM dbo.cabang WHERE id_cabang = 1)
+    BEGIN
+        SET IDENTITY_INSERT dbo.cabang ON;
+        INSERT INTO dbo.cabang (id_cabang, kode_cabang, nama_cabang, alamat, no_kontak, aktif)
+        VALUES (1, N'PUSAT', N'Efdi Kitchen Pusat', N'Alamat Efdi Kitchen Pusat', N'081200000001', 1);
+        SET IDENTITY_INSERT dbo.cabang OFF;
+    END
+    UPDATE dbo.pengguna SET id_cabang = 1 WHERE role = 'Admin' AND id_cabang IS NULL;
+END;
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'FK_pengguna_cabang')
+    ALTER TABLE dbo.pengguna
+    ADD CONSTRAINT FK_pengguna_cabang FOREIGN KEY (id_cabang) REFERENCES dbo.cabang(id_cabang) ON DELETE NO ACTION;
+GO
+IF EXISTS (
+    SELECT 1 FROM sys.check_constraints
+    WHERE name = N'CK_pengguna_role' AND parent_object_id = OBJECT_ID(N'dbo.pengguna')
+      AND definition NOT LIKE '%Pegawai%'
+)
+BEGIN
+    ALTER TABLE dbo.pengguna DROP CONSTRAINT CK_pengguna_role;
+    ALTER TABLE dbo.pengguna ADD CONSTRAINT CK_pengguna_role CHECK (role IN ('Owner','Admin','Pegawai','Customer'));
+END;
+GO
+IF EXISTS (
+    SELECT 1 FROM sys.check_constraints
+    WHERE name = N'CK_pengguna_role_cabang' AND parent_object_id = OBJECT_ID(N'dbo.pengguna')
+      AND definition NOT LIKE '%Pegawai%'
+)
+BEGIN
+    ALTER TABLE dbo.pengguna DROP CONSTRAINT CK_pengguna_role_cabang;
+    ALTER TABLE dbo.pengguna ADD CONSTRAINT CK_pengguna_role_cabang CHECK (
+        (role IN ('Admin','Pegawai') AND id_cabang IS NOT NULL)
+        OR (role IN ('Owner','Customer') AND id_cabang IS NULL)
+    );
+END;
+IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_pengguna_role_cabang')
+    ALTER TABLE dbo.pengguna
+    ADD CONSTRAINT CK_pengguna_role_cabang CHECK (
+        (role IN ('Admin','Pegawai') AND id_cabang IS NOT NULL)
+        OR (role IN ('Owner','Customer') AND id_cabang IS NULL)
+    );
+GO
+
+-- 1.1b pegawai (Weak Entity / Subtype 1:1 dari pengguna untuk Owner, Admin, Pegawai)
+IF OBJECT_ID(N'dbo.pegawai', N'U') IS NULL
+BEGIN
+CREATE TABLE dbo.pegawai (
+    id_pengguna    INT            NOT NULL,
+    kode_pegawai   NVARCHAR(20)   NOT NULL,
+    jabatan        NVARCHAR(50)   NOT NULL,
+    gaji_pokok     DECIMAL(14,2)  NOT NULL CONSTRAINT DF_pegawai_gaji DEFAULT 0,
+    tanggal_masuk  DATE           NOT NULL CONSTRAINT DF_pegawai_tgl_masuk DEFAULT CAST(SYSUTCDATETIME() AS DATE),
+    no_rekening    NVARCHAR(50)   NULL,
+    dibuat_pada    DATETIME2(0)   NOT NULL CONSTRAINT DF_pegawai_dibuat DEFAULT SYSUTCDATETIME(),
+    diubah_pada    DATETIME2(0)   NOT NULL CONSTRAINT DF_pegawai_diubah DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT PK_pegawai PRIMARY KEY CLUSTERED (id_pengguna),
+    CONSTRAINT UQ_pegawai_kode UNIQUE (kode_pegawai),
+    CONSTRAINT CK_pegawai_gaji CHECK (gaji_pokok >= 0),
+    CONSTRAINT FK_pegawai_pengguna FOREIGN KEY (id_pengguna) REFERENCES dbo.pengguna(id_pengguna) ON DELETE NO ACTION
+);
+END;
+GO
+
+-- 1.1c customer (Weak Entity / Subtype 1:1 dari pengguna untuk Customer)
+IF OBJECT_ID(N'dbo.customer', N'U') IS NULL
+BEGIN
+CREATE TABLE dbo.customer (
+    id_pengguna       INT           NOT NULL,
+    alamat            NVARCHAR(255) NULL,
+    catatan_pelanggan NVARCHAR(255) NULL,
+    dibuat_pada       DATETIME2(0)  NOT NULL CONSTRAINT DF_customer_dibuat DEFAULT SYSUTCDATETIME(),
+    diubah_pada       DATETIME2(0)  NOT NULL CONSTRAINT DF_customer_diubah DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT PK_customer PRIMARY KEY CLUSTERED (id_pengguna),
+    CONSTRAINT FK_customer_pengguna FOREIGN KEY (id_pengguna) REFERENCES dbo.pengguna(id_pengguna) ON DELETE NO ACTION
+);
+END;
+GO
+
+-- 1.1d penggajian (slip gaji bulanan per pegawai & cabang, dikelola Owner)
+IF OBJECT_ID(N'dbo.penggajian', N'U') IS NULL
+BEGIN
+CREATE TABLE dbo.penggajian (
+    id_penggajian  INT IDENTITY(1,1) NOT NULL,
+    nomor_slip     NVARCHAR(25)      NOT NULL,   -- GAJI-YYYYMM-NNNN
+    id_pegawai     INT               NOT NULL,   -- FK ke dbo.pegawai(id_pengguna)
+    id_cabang      INT               NULL,
+    periode        CHAR(7)           NOT NULL,   -- YYYY-MM
+    gaji_pokok     DECIMAL(14,2)     NOT NULL,
+    tunjangan      DECIMAL(14,2)     NOT NULL CONSTRAINT DF_penggajian_tunjangan DEFAULT 0,
+    potongan       DECIMAL(14,2)     NOT NULL CONSTRAINT DF_penggajian_potongan  DEFAULT 0,
+    total_gaji     DECIMAL(14,2)     NOT NULL,
+    metode_bayar   NVARCHAR(15)      NOT NULL CONSTRAINT DF_penggajian_metode    DEFAULT 'TRANSFER',
+    status         NVARCHAR(20)      NOT NULL CONSTRAINT DF_penggajian_status    DEFAULT 'BELUM_DIBAYAR',
+    catatan        NVARCHAR(255)     NULL,
+    dicatat_oleh   INT               NOT NULL,
+    dibayar_pada   DATETIME2(0)      NULL,
+    dibuat_pada    DATETIME2(0)      NOT NULL CONSTRAINT DF_penggajian_dibuat DEFAULT SYSUTCDATETIME(),
+    diubah_pada    DATETIME2(0)      NOT NULL CONSTRAINT DF_penggajian_diubah DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT PK_penggajian PRIMARY KEY CLUSTERED (id_penggajian),
+    CONSTRAINT UQ_penggajian_nomor UNIQUE (nomor_slip),
+    CONSTRAINT UQ_penggajian_pegawai_periode UNIQUE (id_pegawai, periode),
+    CONSTRAINT CK_penggajian_periode CHECK (periode LIKE '[0-9][0-9][0-9][0-9]-[0-1][0-9]'),
+    CONSTRAINT CK_penggajian_nilai CHECK (gaji_pokok >= 0 AND tunjangan >= 0 AND potongan >= 0 AND total_gaji >= 0),
+    CONSTRAINT CK_penggajian_metode CHECK (metode_bayar IN ('TRANSFER','TUNAI')),
+    CONSTRAINT CK_penggajian_status CHECK (status IN ('BELUM_DIBAYAR','DIBAYAR')),
+    CONSTRAINT FK_penggajian_pegawai  FOREIGN KEY (id_pegawai)   REFERENCES dbo.pegawai(id_pengguna)  ON DELETE NO ACTION,
+    CONSTRAINT FK_penggajian_cabang   FOREIGN KEY (id_cabang)    REFERENCES dbo.cabang(id_cabang)     ON DELETE NO ACTION,
+    CONSTRAINT FK_penggajian_pencatat FOREIGN KEY (dicatat_oleh) REFERENCES dbo.pengguna(id_pengguna) ON DELETE NO ACTION
+);
+END;
+GO
+
+-- Backfill subtype pegawai & customer untuk data pengguna yang sudah ada
+INSERT INTO dbo.pegawai (id_pengguna, kode_pegawai, jabatan, gaji_pokok, tanggal_masuk)
+SELECT p.id_pengguna,
+       CONCAT(N'PEG-', RIGHT(CONCAT(N'000', CAST(p.id_pengguna AS NVARCHAR(10))), 3)),
+       p.role,
+       0,
+       CAST(p.dibuat_pada AS DATE)
+FROM dbo.pengguna p
+WHERE p.role IN ('Owner','Admin','Pegawai')
+  AND NOT EXISTS (SELECT 1 FROM dbo.pegawai pg WHERE pg.id_pengguna = p.id_pengguna);
+
+INSERT INTO dbo.customer (id_pengguna)
+SELECT p.id_pengguna
+FROM dbo.pengguna p
+WHERE p.role = 'Customer'
+  AND NOT EXISTS (SELECT 1 FROM dbo.customer c WHERE c.id_pengguna = p.id_pengguna);
 GO
 IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_pengguna_username' AND object_id = OBJECT_ID(N'dbo.pengguna'))
     DROP INDEX UX_pengguna_username ON dbo.pengguna;
@@ -96,9 +267,36 @@ CREATE TABLE dbo.item_inventaris (
     diubah_pada     DATETIME2(0)       NOT NULL CONSTRAINT DF_item_diubah DEFAULT SYSUTCDATETIME(),
     CONSTRAINT PK_item_inventaris PRIMARY KEY CLUSTERED (id_item),
     CONSTRAINT UQ_item_nama UNIQUE (nama_item),
-    CONSTRAINT CK_item_tipe CHECK (tipe IN ('BAHAN_BAKU','KEMASAN')),
+    CONSTRAINT CK_item_tipe CHECK (tipe IN ('BAHAN_BAKU','KEMASAN','ALAT')),
     CONSTRAINT CK_item_satuan CHECK (satuan IN ('kg','g','liter','ml','pcs','pack')),
     CONSTRAINT CK_item_stok CHECK (stok_saat_ini >= 0 AND (batas_minimum IS NULL OR batas_minimum >= 0))
+);
+END;
+GO
+IF EXISTS (
+    SELECT 1 FROM sys.check_constraints
+    WHERE name = N'CK_item_tipe' AND parent_object_id = OBJECT_ID(N'dbo.item_inventaris')
+      AND definition NOT LIKE '%ALAT%'
+)
+BEGIN
+    ALTER TABLE dbo.item_inventaris DROP CONSTRAINT CK_item_tipe;
+    ALTER TABLE dbo.item_inventaris ADD CONSTRAINT CK_item_tipe CHECK (tipe IN ('BAHAN_BAKU','KEMASAN','ALAT'));
+END;
+GO
+
+-- 1.3b stok_cabang (stok bahan baku & kemasan terpisah per cabang)
+IF OBJECT_ID(N'dbo.stok_cabang', N'U') IS NULL
+BEGIN
+CREATE TABLE dbo.stok_cabang (
+    id_cabang      INT           NOT NULL,
+    id_item        INT           NOT NULL,
+    stok_saat_ini  DECIMAL(12,3) NOT NULL CONSTRAINT DF_stok_cabang_stok DEFAULT 0,
+    batas_minimum  DECIMAL(12,3) NULL,
+    diubah_pada    DATETIME2(0)  NOT NULL CONSTRAINT DF_stok_cabang_diubah DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT PK_stok_cabang PRIMARY KEY CLUSTERED (id_cabang, id_item),
+    CONSTRAINT FK_stok_cabang_cabang FOREIGN KEY (id_cabang) REFERENCES dbo.cabang(id_cabang) ON DELETE NO ACTION,
+    CONSTRAINT FK_stok_cabang_item   FOREIGN KEY (id_item)   REFERENCES dbo.item_inventaris(id_item) ON DELETE NO ACTION,
+    CONSTRAINT CK_stok_cabang_nilai  CHECK (stok_saat_ini >= 0 AND (batas_minimum IS NULL OR batas_minimum >= 0))
 );
 END;
 GO
@@ -131,6 +329,7 @@ BEGIN
 CREATE TABLE dbo.pesanan (
     id_pesanan         INT IDENTITY(1,1) NOT NULL,
     kode_pesanan       NVARCHAR(10)      NOT NULL,   -- EFD- + 6 alfanumerik
+    id_cabang          INT               NOT NULL,
     nama_pelanggan     NVARCHAR(100)     NOT NULL,
     no_kontak          NVARCHAR(20)      NOT NULL,   -- 10-15 digit, 08 atau +62
     id_pelanggan       INT               NULL,
@@ -139,6 +338,8 @@ CREATE TABLE dbo.pesanan (
     waktu_acara        TIME(0)           NOT NULL,
     catatan            NVARCHAR(500)     NULL,
     kanal              NVARCHAR(20)      NOT NULL,
+    metode_pengambilan NVARCHAR(20)      NOT NULL CONSTRAINT DF_pesanan_metode DEFAULT 'AMBIL_SENDIRI',
+    alamat_pengiriman  NVARCHAR(255)     NULL,
     status_pesanan     NVARCHAR(20)      NOT NULL CONSTRAINT DF_pesanan_status DEFAULT 'MENUNGGU_DP',
     status_pembayaran  NVARCHAR(25)      NOT NULL CONSTRAINT DF_pesanan_bayar  DEFAULT 'BELUM_BAYAR',
     total_harga        DECIMAL(14,2)     NOT NULL,
@@ -148,8 +349,13 @@ CREATE TABLE dbo.pesanan (
     CONSTRAINT UQ_pesanan_kode UNIQUE (kode_pesanan),
     CONSTRAINT CK_pesanan_nama CHECK (LEN(nama_pelanggan) >= 2),
     CONSTRAINT CK_pesanan_kanal CHECK (kanal IN ('ONLINE','DATANG_LANGSUNG')),
+    CONSTRAINT CK_pesanan_metode CHECK (metode_pengambilan IN ('AMBIL_SENDIRI','DELIVERY')),
+    CONSTRAINT CK_pesanan_delivery_alamat CHECK (
+        (metode_pengambilan = 'AMBIL_SENDIRI' AND alamat_pengiriman IS NULL)
+        OR (metode_pengambilan = 'DELIVERY' AND alamat_pengiriman IS NOT NULL AND LEN(LTRIM(RTRIM(alamat_pengiriman))) >= 5)
+    ),
     CONSTRAINT CK_pesanan_status CHECK (status_pesanan IN
-        ('MENUNGGU_DP','PESANAN_BARU','MULAI_DIMASAK','SEDANG_DIPACKING','SIAP_DIAMBIL','SELESAI','DIBATALKAN')),
+        ('MENUNGGU_DP','PESANAN_BARU','MULAI_DIMASAK','SEDANG_DIPACKING','SIAP_DIAMBIL','SEDANG_DIKIRIM','SELESAI','DIBATALKAN')),
     CONSTRAINT CK_pesanan_bayar CHECK (status_pembayaran IN
         ('BELUM_BAYAR','MENUNGGU_VERIFIKASI','DP_DITERIMA','LUNAS')),
     CONSTRAINT CK_pesanan_total CHECK (total_harga > 0),
@@ -163,9 +369,59 @@ CREATE TABLE dbo.pesanan (
     CONSTRAINT CK_pesanan_kanal_pelaku CHECK (
         (kanal = 'ONLINE'          AND id_pelanggan IS NOT NULL AND dibuat_oleh_admin IS NULL) OR
         (kanal = 'DATANG_LANGSUNG' AND id_pelanggan IS NULL     AND dibuat_oleh_admin IS NOT NULL)),
+    CONSTRAINT FK_pesanan_cabang    FOREIGN KEY (id_cabang)         REFERENCES dbo.cabang(id_cabang)     ON DELETE NO ACTION,
     CONSTRAINT FK_pesanan_pelanggan FOREIGN KEY (id_pelanggan)      REFERENCES dbo.pengguna(id_pengguna) ON DELETE NO ACTION,
     CONSTRAINT FK_pesanan_admin     FOREIGN KEY (dibuat_oleh_admin) REFERENCES dbo.pengguna(id_pengguna) ON DELETE NO ACTION
 );
+END;
+GO
+IF COL_LENGTH(N'dbo.pesanan', N'id_cabang') IS NULL
+    ALTER TABLE dbo.pesanan ADD id_cabang INT NULL;
+GO
+IF EXISTS (
+    SELECT 1 FROM sys.columns
+    WHERE object_id = OBJECT_ID(N'dbo.pesanan') AND name = N'id_cabang' AND is_nullable = 1
+)
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM dbo.cabang WHERE id_cabang = 1)
+    BEGIN
+        SET IDENTITY_INSERT dbo.cabang ON;
+        INSERT INTO dbo.cabang (id_cabang, kode_cabang, nama_cabang, alamat, no_kontak, aktif)
+        VALUES (1, N'PUSAT', N'Efdi Kitchen Pusat', N'Alamat Efdi Kitchen Pusat', N'081200000001', 1);
+        SET IDENTITY_INSERT dbo.cabang OFF;
+    END
+    UPDATE dbo.pesanan SET id_cabang = 1 WHERE id_cabang IS NULL;
+    ALTER TABLE dbo.pesanan ALTER COLUMN id_cabang INT NOT NULL;
+END;
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'FK_pesanan_cabang')
+    ALTER TABLE dbo.pesanan
+    ADD CONSTRAINT FK_pesanan_cabang FOREIGN KEY (id_cabang) REFERENCES dbo.cabang(id_cabang) ON DELETE NO ACTION;
+GO
+IF COL_LENGTH(N'dbo.pesanan', N'metode_pengambilan') IS NULL
+    ALTER TABLE dbo.pesanan ADD metode_pengambilan NVARCHAR(20) NOT NULL CONSTRAINT DF_pesanan_metode DEFAULT 'AMBIL_SENDIRI';
+GO
+IF COL_LENGTH(N'dbo.pesanan', N'alamat_pengiriman') IS NULL
+    ALTER TABLE dbo.pesanan ADD alamat_pengiriman NVARCHAR(255) NULL;
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_pesanan_metode')
+    ALTER TABLE dbo.pesanan ADD CONSTRAINT CK_pesanan_metode CHECK (metode_pengambilan IN ('AMBIL_SENDIRI','DELIVERY'));
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_pesanan_delivery_alamat')
+    ALTER TABLE dbo.pesanan ADD CONSTRAINT CK_pesanan_delivery_alamat CHECK (
+        (metode_pengambilan = 'AMBIL_SENDIRI' AND alamat_pengiriman IS NULL)
+        OR (metode_pengambilan = 'DELIVERY' AND alamat_pengiriman IS NOT NULL AND LEN(LTRIM(RTRIM(alamat_pengiriman))) >= 5)
+    );
+GO
+IF EXISTS (
+    SELECT 1 FROM sys.check_constraints
+    WHERE name = N'CK_pesanan_status' AND parent_object_id = OBJECT_ID(N'dbo.pesanan')
+      AND definition NOT LIKE '%SEDANG_DIKIRIM%'
+)
+BEGIN
+    ALTER TABLE dbo.pesanan DROP CONSTRAINT CK_pesanan_status;
+    ALTER TABLE dbo.pesanan ADD CONSTRAINT CK_pesanan_status CHECK (status_pesanan IN
+        ('MENUNGGU_DP','PESANAN_BARU','MULAI_DIMASAK','SEDANG_DIPACKING','SIAP_DIAMBIL','SEDANG_DIKIRIM','SELESAI','DIBATALKAN'));
 END;
 GO
 
@@ -265,19 +521,32 @@ CREATE TABLE dbo.riwayat_status_pesanan (
     waktu        DATETIME2(0)      NOT NULL CONSTRAINT DF_riwayat_waktu DEFAULT SYSUTCDATETIME(),
     CONSTRAINT PK_riwayat_status PRIMARY KEY CLUSTERED (id_riwayat),
     CONSTRAINT CK_riwayat_status CHECK (status IN
-        ('MENUNGGU_DP','PESANAN_BARU','MULAI_DIMASAK','SEDANG_DIPACKING','SIAP_DIAMBIL','SELESAI','DIBATALKAN')),
+        ('MENUNGGU_DP','PESANAN_BARU','MULAI_DIMASAK','SEDANG_DIPACKING','SIAP_DIAMBIL','SEDANG_DIKIRIM','SELESAI','DIBATALKAN')),
     CONSTRAINT FK_riwayat_pesanan  FOREIGN KEY (id_pesanan)  REFERENCES dbo.pesanan(id_pesanan)   ON DELETE NO ACTION,
     CONSTRAINT FK_riwayat_pengguna FOREIGN KEY (id_pengguna) REFERENCES dbo.pengguna(id_pengguna) ON DELETE NO ACTION
 );
 END;
 GO
+IF EXISTS (
+    SELECT 1 FROM sys.check_constraints
+    WHERE name = N'CK_riwayat_status' AND parent_object_id = OBJECT_ID(N'dbo.riwayat_status_pesanan')
+      AND definition NOT LIKE '%SEDANG_DIKIRIM%'
+)
+BEGIN
+    ALTER TABLE dbo.riwayat_status_pesanan DROP CONSTRAINT CK_riwayat_status;
+    ALTER TABLE dbo.riwayat_status_pesanan ADD CONSTRAINT CK_riwayat_status CHECK (status IN
+        ('MENUNGGU_DP','PESANAN_BARU','MULAI_DIMASAK','SEDANG_DIPACKING','SIAP_DIAMBIL','SEDANG_DIKIRIM','SELESAI','DIBATALKAN'));
+END;
+GO
 
--- 1.10 mutasi_stok (100% diinput manual oleh Admin / Owner untuk rekap harian, restock, & opname)
+-- 1.10 mutasi_stok (100% diinput manual oleh Admin / Owner per cabang untuk rekap harian, restock, & opname)
 IF OBJECT_ID(N'dbo.mutasi_stok', N'U') IS NULL
 BEGIN
 CREATE TABLE dbo.mutasi_stok (
     id_mutasi     INT IDENTITY(1,1) NOT NULL,
+    id_cabang     INT               NOT NULL,
     id_item       INT               NOT NULL,
+    id_pembelian  INT               NULL,
     jenis         NVARCHAR(30)      NOT NULL,
     jumlah        DECIMAL(12,3)     NOT NULL,   -- selisih perubahan, selalu positif
     stok_sebelum  DECIMAL(12,3)     NOT NULL,
@@ -291,25 +560,45 @@ CREATE TABLE dbo.mutasi_stok (
     CONSTRAINT CK_mutasi_jumlah CHECK (jumlah > 0),
     CONSTRAINT CK_mutasi_stok CHECK (stok_sebelum >= 0 AND stok_sesudah >= 0),
     CONSTRAINT CK_mutasi_ket CHECK (LEN(LTRIM(RTRIM(keterangan))) > 0),
+    CONSTRAINT FK_mutasi_cabang   FOREIGN KEY (id_cabang)   REFERENCES dbo.cabang(id_cabang)       ON DELETE NO ACTION,
     CONSTRAINT FK_mutasi_item     FOREIGN KEY (id_item)     REFERENCES dbo.item_inventaris(id_item) ON DELETE NO ACTION,
     CONSTRAINT FK_mutasi_pengguna FOREIGN KEY (id_pengguna) REFERENCES dbo.pengguna(id_pengguna)    ON DELETE NO ACTION
 );
 END;
 GO
+IF COL_LENGTH(N'dbo.mutasi_stok', N'id_cabang') IS NULL
+    ALTER TABLE dbo.mutasi_stok ADD id_cabang INT NULL;
+GO
+IF COL_LENGTH(N'dbo.mutasi_stok', N'id_pembelian') IS NULL
+    ALTER TABLE dbo.mutasi_stok ADD id_pembelian INT NULL;
+GO
+IF EXISTS (
+    SELECT 1 FROM sys.columns
+    WHERE object_id = OBJECT_ID(N'dbo.mutasi_stok') AND name = N'id_cabang' AND is_nullable = 1
+)
+BEGIN
+    UPDATE dbo.mutasi_stok SET id_cabang = 1 WHERE id_cabang IS NULL;
+    ALTER TABLE dbo.mutasi_stok ALTER COLUMN id_cabang INT NOT NULL;
+END;
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'FK_mutasi_cabang')
+    ALTER TABLE dbo.mutasi_stok
+    ADD CONSTRAINT FK_mutasi_cabang FOREIGN KEY (id_cabang) REFERENCES dbo.cabang(id_cabang) ON DELETE NO ACTION;
+GO
 
--- 1.11 pengaturan_pemesanan (singleton; dilengkapi persen_dp dari Patch v2)
+-- 1.11 pengaturan_pemesanan (per cabang; id = id_cabang)
 IF OBJECT_ID(N'dbo.pengaturan_pemesanan', N'U') IS NULL
 BEGIN
 CREATE TABLE dbo.pengaturan_pemesanan (
-    id           TINYINT      NOT NULL CONSTRAINT DF_pengaturan_id DEFAULT 1,
+    id           INT          NOT NULL CONSTRAINT DF_pengaturan_id DEFAULT 1,
     mode         NVARCHAR(20) NOT NULL CONSTRAINT DF_pengaturan_mode DEFAULT 'OTOMATIS',
     persen_dp    TINYINT      NOT NULL CONSTRAINT DF_pengaturan_dp DEFAULT 50,
     diubah_oleh  INT          NOT NULL,
     diubah_pada  DATETIME2(0) NOT NULL CONSTRAINT DF_pengaturan_diubah DEFAULT SYSUTCDATETIME(),
     CONSTRAINT PK_pengaturan_pemesanan PRIMARY KEY CLUSTERED (id),
-    CONSTRAINT CK_pengaturan_singleton CHECK (id = 1),
     CONSTRAINT CK_pengaturan_mode CHECK (mode IN ('OTOMATIS','DIBUKA_MANUAL','DITUTUP_MANUAL')),
     CONSTRAINT CK_pengaturan_dp CHECK (persen_dp BETWEEN 1 AND 100),
+    CONSTRAINT FK_pengaturan_cabang   FOREIGN KEY (id)          REFERENCES dbo.cabang(id_cabang)     ON DELETE NO ACTION,
     CONSTRAINT FK_pengaturan_pengguna FOREIGN KEY (diubah_oleh) REFERENCES dbo.pengguna(id_pengguna) ON DELETE NO ACTION
 );
 END;
@@ -322,16 +611,16 @@ BEGIN
 END;
 GO
 
--- 1.12 jadwal_operasional (satu baris per hari; relasi N:1 ke pengaturan_pemesanan)
+-- 1.12 jadwal_operasional (satu baris per cabang per hari; relasi N:1 ke pengaturan_pemesanan)
 IF OBJECT_ID(N'dbo.jadwal_operasional', N'U') IS NULL
 BEGIN
 CREATE TABLE dbo.jadwal_operasional (
     hari           NVARCHAR(10) NOT NULL,
-    id_pengaturan  TINYINT      NOT NULL CONSTRAINT DF_jadwal_pengaturan DEFAULT 1,
+    id_pengaturan  INT          NOT NULL CONSTRAINT DF_jadwal_pengaturan DEFAULT 1,
     aktif          BIT          NOT NULL CONSTRAINT DF_jadwal_aktif DEFAULT 1,   -- 0 = libur
     jam_buka       TIME(0)      NULL,     -- WIB; null pada hari nonaktif
     jam_tutup      TIME(0)      NULL,
-    CONSTRAINT PK_jadwal_operasional PRIMARY KEY CLUSTERED (hari),
+    CONSTRAINT PK_jadwal_operasional PRIMARY KEY CLUSTERED (id_pengaturan, hari),
     CONSTRAINT CK_jadwal_hari CHECK (hari IN ('Senin','Selasa','Rabu','Kamis','Jumat','Sabtu','Minggu')),
     CONSTRAINT CK_jadwal_jam CHECK (
         (aktif = 1 AND jam_buka IS NOT NULL AND jam_tutup IS NOT NULL AND jam_buka < jam_tutup)
@@ -340,6 +629,42 @@ CREATE TABLE dbo.jadwal_operasional (
         REFERENCES dbo.pengaturan_pemesanan(id) ON DELETE NO ACTION
 );
 END;
+GO
+-- Migrasi kompatibilitas pengaturan_pemesanan & jadwal_operasional dari TINYINT singleton ke INT per cabang
+IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_pengaturan_singleton')
+    ALTER TABLE dbo.pengaturan_pemesanan DROP CONSTRAINT CK_pengaturan_singleton;
+GO
+IF EXISTS (
+    SELECT 1 FROM sys.columns c
+    JOIN sys.types t ON t.user_type_id = c.user_type_id
+    WHERE c.object_id = OBJECT_ID(N'dbo.pengaturan_pemesanan') AND c.name = N'id' AND t.name = N'tinyint'
+)
+BEGIN
+    IF EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'FK_jadwal_pengaturan')
+        ALTER TABLE dbo.jadwal_operasional DROP CONSTRAINT FK_jadwal_pengaturan;
+    IF EXISTS (SELECT 1 FROM sys.key_constraints WHERE name = N'PK_jadwal_operasional')
+        ALTER TABLE dbo.jadwal_operasional DROP CONSTRAINT PK_jadwal_operasional;
+    IF EXISTS (SELECT 1 FROM sys.default_constraints WHERE name = N'DF_jadwal_pengaturan')
+        ALTER TABLE dbo.jadwal_operasional DROP CONSTRAINT DF_jadwal_pengaturan;
+    IF EXISTS (SELECT 1 FROM sys.key_constraints WHERE name = N'PK_pengaturan_pemesanan')
+        ALTER TABLE dbo.pengaturan_pemesanan DROP CONSTRAINT PK_pengaturan_pemesanan;
+    IF EXISTS (SELECT 1 FROM sys.default_constraints WHERE name = N'DF_pengaturan_id')
+        ALTER TABLE dbo.pengaturan_pemesanan DROP CONSTRAINT DF_pengaturan_id;
+
+    ALTER TABLE dbo.pengaturan_pemesanan ALTER COLUMN id INT NOT NULL;
+    ALTER TABLE dbo.pengaturan_pemesanan ADD CONSTRAINT DF_pengaturan_id DEFAULT 1 FOR id;
+    ALTER TABLE dbo.pengaturan_pemesanan ADD CONSTRAINT PK_pengaturan_pemesanan PRIMARY KEY CLUSTERED (id);
+
+    ALTER TABLE dbo.jadwal_operasional ALTER COLUMN id_pengaturan INT NOT NULL;
+    ALTER TABLE dbo.jadwal_operasional ADD CONSTRAINT DF_jadwal_pengaturan DEFAULT 1 FOR id_pengaturan;
+    ALTER TABLE dbo.jadwal_operasional ADD CONSTRAINT PK_jadwal_operasional PRIMARY KEY CLUSTERED (id_pengaturan, hari);
+    ALTER TABLE dbo.jadwal_operasional ADD CONSTRAINT FK_jadwal_pengaturan FOREIGN KEY (id_pengaturan)
+        REFERENCES dbo.pengaturan_pemesanan(id) ON DELETE NO ACTION;
+END;
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'FK_pengaturan_cabang')
+    ALTER TABLE dbo.pengaturan_pemesanan
+    ADD CONSTRAINT FK_pengaturan_cabang FOREIGN KEY (id) REFERENCES dbo.cabang(id_cabang) ON DELETE NO ACTION;
 GO
 
 -- 1.13 log_aktivitas (append-only)
@@ -529,6 +854,87 @@ END;
 GO
 
 /* =====================================================================
+   2b. TABEL SUPPLIER & PEMBELIAN RESTOCK PER CABANG
+   ===================================================================== */
+
+-- 2b.1 supplier (master pemasok global, dikelola khusus Owner)
+IF OBJECT_ID(N'dbo.supplier', N'U') IS NULL
+BEGIN
+CREATE TABLE dbo.supplier (
+    id_supplier   INT IDENTITY(1,1) NOT NULL,
+    kode_supplier NVARCHAR(20)      NOT NULL,
+    nama_supplier NVARCHAR(100)     NOT NULL,
+    nama_kontak   NVARCHAR(100)     NULL,
+    no_kontak     NVARCHAR(20)      NULL,
+    alamat        NVARCHAR(255)     NULL,
+    catatan       NVARCHAR(255)     NULL,
+    aktif         BIT               NOT NULL CONSTRAINT DF_supplier_aktif DEFAULT 1,
+    dibuat_pada   DATETIME2(0)      NOT NULL CONSTRAINT DF_supplier_dibuat DEFAULT SYSUTCDATETIME(),
+    diubah_pada   DATETIME2(0)      NOT NULL CONSTRAINT DF_supplier_diubah DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT PK_supplier PRIMARY KEY CLUSTERED (id_supplier),
+    CONSTRAINT UQ_supplier_kode UNIQUE (kode_supplier),
+    CONSTRAINT UQ_supplier_nama UNIQUE (nama_supplier),
+    CONSTRAINT CK_supplier_nama CHECK (LEN(LTRIM(RTRIM(nama_supplier))) >= 2),
+    CONSTRAINT CK_supplier_kontak CHECK (
+        no_kontak IS NULL
+        OR (no_kontak LIKE '08%' AND no_kontak NOT LIKE '%[^0-9]%' AND LEN(no_kontak) BETWEEN 10 AND 15)
+        OR (no_kontak LIKE '+62%' AND SUBSTRING(no_kontak, 2, LEN(no_kontak)) NOT LIKE '%[^0-9]%'
+            AND (LEN(no_kontak) - 1) BETWEEN 10 AND 15 AND SUBSTRING(no_kontak, 4, 1) <> '0')
+    )
+);
+END;
+GO
+
+-- 2b.2 pembelian_supplier (header restock per cabang)
+IF OBJECT_ID(N'dbo.pembelian_supplier', N'U') IS NULL
+BEGIN
+CREATE TABLE dbo.pembelian_supplier (
+    id_pembelian     INT IDENTITY(1,1) NOT NULL,
+    nomor_pembelian  NVARCHAR(25)      NOT NULL,   -- BELI-YYYYMMDD-NNNN
+    id_cabang        INT               NOT NULL,
+    id_supplier      INT               NOT NULL,
+    tanggal_beli     DATE              NOT NULL,
+    total_biaya      DECIMAL(14,2)     NOT NULL,
+    catatan          NVARCHAR(255)     NULL,
+    dicatat_oleh     INT               NOT NULL,
+    dibuat_pada      DATETIME2(0)      NOT NULL CONSTRAINT DF_pembelian_dibuat DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT PK_pembelian_supplier PRIMARY KEY CLUSTERED (id_pembelian),
+    CONSTRAINT UQ_pembelian_nomor UNIQUE (nomor_pembelian),
+    CONSTRAINT CK_pembelian_total CHECK (total_biaya >= 0),
+    CONSTRAINT FK_pembelian_cabang   FOREIGN KEY (id_cabang)    REFERENCES dbo.cabang(id_cabang)       ON DELETE NO ACTION,
+    CONSTRAINT FK_pembelian_supplier FOREIGN KEY (id_supplier)  REFERENCES dbo.supplier(id_supplier)   ON DELETE NO ACTION,
+    CONSTRAINT FK_pembelian_pengguna FOREIGN KEY (dicatat_oleh) REFERENCES dbo.pengguna(id_pengguna)   ON DELETE NO ACTION
+);
+END;
+GO
+
+-- 2b.3 detail_pembelian_supplier
+IF OBJECT_ID(N'dbo.detail_pembelian_supplier', N'U') IS NULL
+BEGIN
+CREATE TABLE dbo.detail_pembelian_supplier (
+    id_detail_beli  INT IDENTITY(1,1) NOT NULL,
+    id_pembelian    INT               NOT NULL,
+    id_item         INT               NOT NULL,
+    jumlah          DECIMAL(12,3)     NOT NULL,
+    harga_satuan    DECIMAL(12,2)     NOT NULL,
+    subtotal        DECIMAL(14,2)     NOT NULL,
+    CONSTRAINT PK_detail_pembelian_supplier PRIMARY KEY CLUSTERED (id_detail_beli),
+    CONSTRAINT UQ_detail_beli_item UNIQUE (id_pembelian, id_item),
+    CONSTRAINT CK_detail_beli_jumlah CHECK (jumlah > 0),
+    CONSTRAINT CK_detail_beli_harga  CHECK (harga_satuan >= 0),
+    CONSTRAINT CK_detail_beli_sub    CHECK (subtotal >= 0),
+    CONSTRAINT FK_detail_beli_header FOREIGN KEY (id_pembelian) REFERENCES dbo.pembelian_supplier(id_pembelian) ON DELETE NO ACTION,
+    CONSTRAINT FK_detail_beli_item   FOREIGN KEY (id_item)      REFERENCES dbo.item_inventaris(id_item)         ON DELETE NO ACTION
+);
+END;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'FK_mutasi_pembelian')
+    ALTER TABLE dbo.mutasi_stok
+    ADD CONSTRAINT FK_mutasi_pembelian FOREIGN KEY (id_pembelian) REFERENCES dbo.pembelian_supplier(id_pembelian) ON DELETE NO ACTION;
+GO
+
+/* =====================================================================
    3. INDEKS
    ===================================================================== */
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_pembayaran_pending' AND object_id = OBJECT_ID(N'dbo.pembayaran'))
@@ -571,17 +977,30 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_pga_grup' AND object_
     CREATE INDEX IX_pga_grup                  ON dbo.produk_grup_addon(id_grup_addon);
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_komposisi_addon_item' AND object_id = OBJECT_ID(N'dbo.komposisi_addon'))
     CREATE INDEX IX_komposisi_addon_item      ON dbo.komposisi_addon(id_item);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_pengguna_admin_cabang' AND object_id = OBJECT_ID(N'dbo.pengguna'))
+    CREATE UNIQUE INDEX UX_pengguna_admin_cabang
+    ON dbo.pengguna(id_cabang) WHERE role = 'Admin' AND aktif = 1;
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_pesanan_cabang_tanggal_status' AND object_id = OBJECT_ID(N'dbo.pesanan'))
+    CREATE INDEX IX_pesanan_cabang_tanggal_status ON dbo.pesanan(id_cabang, tanggal_acara, status_pesanan);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_mutasi_cabang_item_waktu' AND object_id = OBJECT_ID(N'dbo.mutasi_stok'))
+    CREATE INDEX IX_mutasi_cabang_item_waktu      ON dbo.mutasi_stok(id_cabang, id_item, waktu);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_pembelian_cabang_tanggal' AND object_id = OBJECT_ID(N'dbo.pembelian_supplier'))
+    CREATE INDEX IX_pembelian_cabang_tanggal      ON dbo.pembelian_supplier(id_cabang, tanggal_beli DESC, id_pembelian DESC);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_pembelian_supplier_fk' AND object_id = OBJECT_ID(N'dbo.pembelian_supplier'))
+    CREATE INDEX IX_pembelian_supplier_fk         ON dbo.pembelian_supplier(id_supplier);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_penggajian_periode_cabang' AND object_id = OBJECT_ID(N'dbo.penggajian'))
+    CREATE INDEX IX_penggajian_periode_cabang     ON dbo.penggajian(periode DESC, id_cabang);
 GO
 
 /* =====================================================================
    4. FUNGSI
    ===================================================================== */
-CREATE OR ALTER FUNCTION dbo.fn_hitung_dp (@total DECIMAL(14,2))
+CREATE OR ALTER FUNCTION dbo.fn_hitung_dp (@total DECIMAL(14,2), @id_cabang INT = 1)
 RETURNS DECIMAL(14,2)
 AS
 BEGIN
     DECLARE @persen TINYINT = 50;
-    SELECT @persen = persen_dp FROM dbo.pengaturan_pemesanan WHERE id = 1;
+    SELECT @persen = persen_dp FROM dbo.pengaturan_pemesanan WHERE id = @id_cabang;
     RETURN CASE WHEN @total > 0 THEN CEILING(@total * (@persen / 100.0)) ELSE NULL END;
 END;
 GO
@@ -610,8 +1029,8 @@ BEGIN
     ELSE IF (@lama = 'MENUNGGU_DP'      AND @baru = 'PESANAN_BARU')      SET @ok = 1;
     ELSE IF (@lama = 'PESANAN_BARU'     AND @baru = 'MULAI_DIMASAK'      AND @bayar IN ('DP_DITERIMA','LUNAS')) SET @ok = 1;
     ELSE IF (@lama = 'MULAI_DIMASAK'    AND @baru = 'SEDANG_DIPACKING')  SET @ok = 1;
-    ELSE IF (@lama = 'SEDANG_DIPACKING' AND @baru = 'SIAP_DIAMBIL')      SET @ok = 1;
-    ELSE IF (@lama = 'SIAP_DIAMBIL'     AND @baru = 'SELESAI'            AND @bayar = 'LUNAS') SET @ok = 1;
+    ELSE IF (@lama = 'SEDANG_DIPACKING' AND @baru IN ('SIAP_DIAMBIL','SEDANG_DIKIRIM')) SET @ok = 1;
+    ELSE IF (@lama IN ('SIAP_DIAMBIL','SEDANG_DIKIRIM') AND @baru = 'SELESAI' AND @bayar = 'LUNAS') SET @ok = 1;
     RETURN @ok;
 END;
 GO
@@ -621,23 +1040,31 @@ GO
    ===================================================================== */
 CREATE OR ALTER VIEW dbo.v_stok_menipis AS
 SELECT
-    id_item,
-    nama_item,
-    tipe,
-    satuan,
-    stok_saat_ini,
-    batas_minimum,
-    (batas_minimum - stok_saat_ini) AS selisih_kekurangan
-FROM dbo.item_inventaris
-WHERE aktif = 1
-  AND batas_minimum IS NOT NULL
-  AND stok_saat_ini <= batas_minimum;
+    sc.id_cabang,
+    c.nama_cabang,
+    i.id_item,
+    i.nama_item,
+    i.tipe,
+    i.satuan,
+    sc.stok_saat_ini,
+    sc.batas_minimum,
+    (sc.batas_minimum - sc.stok_saat_ini) AS selisih_kekurangan
+FROM dbo.stok_cabang sc
+JOIN dbo.cabang c          ON c.id_cabang = sc.id_cabang
+JOIN dbo.item_inventaris i ON i.id_item   = sc.id_item
+WHERE c.aktif = 1
+  AND i.aktif = 1
+  AND sc.batas_minimum IS NOT NULL
+  AND sc.stok_saat_ini <= sc.batas_minimum;
 GO
 
 CREATE OR ALTER VIEW dbo.v_ringkasan_pesanan AS
 SELECT
     p.id_pesanan,
     p.kode_pesanan,
+    p.id_cabang,
+    c.kode_cabang,
+    c.nama_cabang,
     p.nama_pelanggan,
     p.no_kontak,
     p.tanggal_acara,
@@ -651,59 +1078,66 @@ SELECT
     n.sisa_pembayaran,
     p.dibuat_pada
 FROM dbo.pesanan p
+JOIN dbo.cabang c            ON c.id_cabang  = p.id_cabang
 LEFT JOIN dbo.nota_digital n ON n.id_pesanan = p.id_pesanan;
 GO
 
--- View estimasi kebutuhan bahan/kemasan aktif (referensi rekap harian Admin/Owner)
+-- View estimasi kebutuhan bahan/kemasan aktif per cabang (referensi rekap harian Admin/Owner)
 CREATE OR ALTER VIEW dbo.v_kebutuhan_aktif AS
 SELECT
+    k.id_cabang,
+    c.nama_cabang,
     k.tanggal_acara,
     k.id_item,
     i.nama_item,
     i.satuan,
     SUM(k.jumlah) AS kebutuhan
 FROM (
-    SELECT p.tanggal_acara, kp.id_item, CAST(d.jumlah_porsi * kp.jumlah_per_porsi AS DECIMAL(12,3)) AS jumlah
+    SELECT p.id_cabang, p.tanggal_acara, kp.id_item, CAST(d.jumlah_porsi * kp.jumlah_per_porsi AS DECIMAL(12,3)) AS jumlah
     FROM dbo.pesanan p
     JOIN dbo.detail_pesanan d  ON d.id_pesanan = p.id_pesanan
     JOIN dbo.komposisi_paket kp ON kp.id_produk = d.id_produk AND kp.aktif = 1
     WHERE p.status_pesanan = 'PESANAN_BARU'
     UNION ALL
-    SELECT p.tanggal_acara, ka.id_item, CAST(d.jumlah_porsi * ka.jumlah_per_porsi AS DECIMAL(12,3)) AS jumlah
+    SELECT p.id_cabang, p.tanggal_acara, ka.id_item, CAST(d.jumlah_porsi * ka.jumlah_per_porsi AS DECIMAL(12,3)) AS jumlah
     FROM dbo.pesanan p
     JOIN dbo.detail_pesanan d          ON d.id_pesanan = p.id_pesanan
     JOIN dbo.detail_pesanan_addon dpa  ON dpa.id_detail = d.id_detail
     JOIN dbo.komposisi_addon ka        ON ka.id_opsi = dpa.id_opsi AND ka.aktif = 1
     WHERE p.status_pesanan = 'PESANAN_BARU'
 ) AS k
+JOIN dbo.cabang c          ON c.id_cabang = k.id_cabang
 JOIN dbo.item_inventaris i ON i.id_item = k.id_item
-GROUP BY k.tanggal_acara, k.id_item, i.nama_item, i.satuan;
+GROUP BY k.id_cabang, c.nama_cabang, k.tanggal_acara, k.id_item, i.nama_item, i.satuan;
 GO
 
--- View potensi kebutuhan (pesanan MENUNGGU_DP; komposisi paket + komposisi add-on)
+-- View potensi kebutuhan per cabang (pesanan MENUNGGU_DP; komposisi paket + komposisi add-on)
 CREATE OR ALTER VIEW dbo.v_potensi_kebutuhan AS
 SELECT
+    k.id_cabang,
+    c.nama_cabang,
     k.tanggal_acara,
     k.id_item,
     i.nama_item,
     i.satuan,
     SUM(k.jumlah) AS potensi_kebutuhan
 FROM (
-    SELECT p.tanggal_acara, kp.id_item, CAST(d.jumlah_porsi * kp.jumlah_per_porsi AS DECIMAL(12,3)) AS jumlah
+    SELECT p.id_cabang, p.tanggal_acara, kp.id_item, CAST(d.jumlah_porsi * kp.jumlah_per_porsi AS DECIMAL(12,3)) AS jumlah
     FROM dbo.pesanan p
     JOIN dbo.detail_pesanan d  ON d.id_pesanan = p.id_pesanan
     JOIN dbo.komposisi_paket kp ON kp.id_produk = d.id_produk AND kp.aktif = 1
     WHERE p.status_pesanan = 'MENUNGGU_DP'
     UNION ALL
-    SELECT p.tanggal_acara, ka.id_item, CAST(d.jumlah_porsi * ka.jumlah_per_porsi AS DECIMAL(12,3)) AS jumlah
+    SELECT p.id_cabang, p.tanggal_acara, ka.id_item, CAST(d.jumlah_porsi * ka.jumlah_per_porsi AS DECIMAL(12,3)) AS jumlah
     FROM dbo.pesanan p
     JOIN dbo.detail_pesanan d          ON d.id_pesanan = p.id_pesanan
     JOIN dbo.detail_pesanan_addon dpa  ON dpa.id_detail = d.id_detail
     JOIN dbo.komposisi_addon ka        ON ka.id_opsi = dpa.id_opsi AND ka.aktif = 1
     WHERE p.status_pesanan = 'MENUNGGU_DP'
 ) AS k
+JOIN dbo.cabang c          ON c.id_cabang = k.id_cabang
 JOIN dbo.item_inventaris i ON i.id_item = k.id_item
-GROUP BY k.tanggal_acara, k.id_item, i.nama_item, i.satuan;
+GROUP BY k.id_cabang, c.nama_cabang, k.tanggal_acara, k.id_item, i.nama_item, i.satuan;
 GO
 
 -- Rekap per pesanan; tanggal WIB dihitung dari dibuat_pada (UTC). Akses: Owner.
@@ -711,6 +1145,8 @@ CREATE OR ALTER VIEW dbo.v_rekap_harian AS
 SELECT
     p.id_pesanan,
     p.kode_pesanan,
+    p.id_cabang,
+    c.nama_cabang,
     p.status_pesanan,
     p.status_pembayaran,
     CAST(p.dibuat_pada AT TIME ZONE 'UTC' AT TIME ZONE 'SE Asia Standard Time' AS DATE) AS tanggal_wib,
@@ -718,6 +1154,7 @@ SELECT
     ISNULL(t.total_diterima, 0) AS total_diterima,
     CASE WHEN p.status_pesanan <> 'DIBATALKAN' THEN p.total_harga - ISNULL(t.total_diterima, 0) ELSE 0 END AS piutang
 FROM dbo.pesanan p
+JOIN dbo.cabang c ON c.id_cabang = p.id_cabang
 OUTER APPLY (
     SELECT SUM(b.nominal) AS total_diterima
     FROM dbo.pembayaran b
@@ -849,6 +1286,122 @@ BEGIN
     )
     BEGIN
         ;THROW 51005, 'Satuan item yang sudah dipakai komposisi/mutasi tidak boleh diubah (BR-38).', 1;
+    END
+END;
+GO
+
+-- 6.8 cabang: auto-update diubah_pada (UTC)
+CREATE OR ALTER TRIGGER dbo.trg_cabang_diubah_pada
+ON dbo.cabang
+AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF TRIGGER_NESTLEVEL() > 1 RETURN;
+    IF NOT UPDATE(diubah_pada)
+    BEGIN
+        UPDATE c
+        SET c.diubah_pada = SYSUTCDATETIME()
+        FROM dbo.cabang c
+        INNER JOIN inserted i ON i.id_cabang = c.id_cabang;
+    END
+END;
+GO
+
+-- 6.9 stok_cabang: auto-update diubah_pada (UTC)
+CREATE OR ALTER TRIGGER dbo.trg_stok_cabang_diubah_pada
+ON dbo.stok_cabang
+AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF TRIGGER_NESTLEVEL() > 1 RETURN;
+    IF NOT UPDATE(diubah_pada)
+    BEGIN
+        UPDATE sc
+        SET sc.diubah_pada = SYSUTCDATETIME()
+        FROM dbo.stok_cabang sc
+        INNER JOIN inserted i ON i.id_cabang = sc.id_cabang AND i.id_item = sc.id_item;
+    END
+END;
+GO
+
+-- 6.10 supplier: auto-update diubah_pada & tolak hapus fisik
+CREATE OR ALTER TRIGGER dbo.trg_supplier_diubah_pada
+ON dbo.supplier
+AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF TRIGGER_NESTLEVEL() > 1 RETURN;
+    IF NOT UPDATE(diubah_pada)
+    BEGIN
+        UPDATE s
+        SET s.diubah_pada = SYSUTCDATETIME()
+        FROM dbo.supplier s
+        INNER JOIN inserted i ON i.id_supplier = s.id_supplier;
+    END
+END;
+GO
+
+CREATE OR ALTER TRIGGER dbo.trg_supplier_no_delete
+ON dbo.supplier
+INSTEAD OF DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    ;THROW 51006, 'Supplier tidak boleh dihapus fisik; gunakan aktif = 0.', 1;
+END;
+GO
+
+-- 6.11 pegawai & customer: auto-update diubah_pada (UTC)
+CREATE OR ALTER TRIGGER dbo.trg_pegawai_diubah_pada
+ON dbo.pegawai
+AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF TRIGGER_NESTLEVEL() > 1 RETURN;
+    IF NOT UPDATE(diubah_pada)
+    BEGIN
+        UPDATE pg
+        SET pg.diubah_pada = SYSUTCDATETIME()
+        FROM dbo.pegawai pg
+        INNER JOIN inserted i ON i.id_pengguna = pg.id_pengguna;
+    END
+END;
+GO
+
+CREATE OR ALTER TRIGGER dbo.trg_customer_diubah_pada
+ON dbo.customer
+AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF TRIGGER_NESTLEVEL() > 1 RETURN;
+    IF NOT UPDATE(diubah_pada)
+    BEGIN
+        UPDATE c
+        SET c.diubah_pada = SYSUTCDATETIME()
+        FROM dbo.customer c
+        INNER JOIN inserted i ON i.id_pengguna = c.id_pengguna;
+    END
+END;
+GO
+
+CREATE OR ALTER TRIGGER dbo.trg_penggajian_diubah_pada
+ON dbo.penggajian
+AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF TRIGGER_NESTLEVEL() > 1 RETURN;
+    IF NOT UPDATE(diubah_pada)
+    BEGIN
+        UPDATE g
+        SET g.diubah_pada = SYSUTCDATETIME()
+        FROM dbo.penggajian g
+        INNER JOIN inserted i ON i.id_penggajian = g.id_penggajian;
     END
 END;
 GO
@@ -1000,7 +1553,7 @@ BEGIN
 
     INSERT INTO dbo.log_aktivitas (id_pengguna, aksi, entitas, id_entitas, data_lama, data_baru, alamat_ip)
     SELECT @aktor, N'PENGGUNA_TAMBAH', N'Pengguna', CAST(i.id_pengguna AS NVARCHAR(50)), NULL,
-           (SELECT i.nama_lengkap, i.email, i.role, i.aktif FOR JSON PATH, WITHOUT_ARRAY_WRAPPER), @ip
+           (SELECT i.nama_lengkap, i.email, i.role, i.id_cabang, i.aktif FOR JSON PATH, WITHOUT_ARRAY_WRAPPER), @ip
     FROM inserted i
     WHERE NOT EXISTS (SELECT 1 FROM deleted d WHERE d.id_pengguna = i.id_pengguna);
 
@@ -1008,8 +1561,137 @@ BEGIN
     SELECT @aktor, N'PENGGUNA_UBAH', N'Pengguna', CAST(i.id_pengguna AS NVARCHAR(50)), od.j, nd.j, @ip
     FROM inserted i
     JOIN deleted d ON d.id_pengguna = i.id_pengguna
-    CROSS APPLY (SELECT (SELECT d.nama_lengkap, d.email, d.role, d.aktif FOR JSON PATH, WITHOUT_ARRAY_WRAPPER) AS j) AS od
-    CROSS APPLY (SELECT (SELECT i.nama_lengkap, i.email, i.role, i.aktif FOR JSON PATH, WITHOUT_ARRAY_WRAPPER) AS j) AS nd
+    CROSS APPLY (SELECT (SELECT d.nama_lengkap, d.email, d.role, d.id_cabang, d.aktif FOR JSON PATH, WITHOUT_ARRAY_WRAPPER) AS j) AS od
+    CROSS APPLY (SELECT (SELECT i.nama_lengkap, i.email, i.role, i.id_cabang, i.aktif FOR JSON PATH, WITHOUT_ARRAY_WRAPPER) AS j) AS nd
+    WHERE od.j <> nd.j;
+END;
+GO
+
+-- 7.6 Audit cabang
+CREATE OR ALTER TRIGGER dbo.trg_cabang_audit
+ON dbo.cabang
+AFTER INSERT, UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @aktor INT          = TRY_CAST(SESSION_CONTEXT(N'id_pengguna') AS INT);
+    DECLARE @ip    NVARCHAR(45) = COALESCE(TRY_CAST(SESSION_CONTEXT(N'alamat_ip') AS NVARCHAR(45)), N'0.0.0.0');
+
+    INSERT INTO dbo.log_aktivitas (id_pengguna, aksi, entitas, id_entitas, data_lama, data_baru, alamat_ip)
+    SELECT @aktor, N'CABANG_TAMBAH', N'Cabang', CAST(i.id_cabang AS NVARCHAR(50)), NULL,
+           (SELECT i.kode_cabang, i.nama_cabang, i.alamat, i.no_kontak, i.aktif FOR JSON PATH, WITHOUT_ARRAY_WRAPPER), @ip
+    FROM inserted i
+    WHERE NOT EXISTS (SELECT 1 FROM deleted d WHERE d.id_cabang = i.id_cabang);
+
+    INSERT INTO dbo.log_aktivitas (id_pengguna, aksi, entitas, id_entitas, data_lama, data_baru, alamat_ip)
+    SELECT @aktor, N'CABANG_UBAH', N'Cabang', CAST(i.id_cabang AS NVARCHAR(50)), od.j, nd.j, @ip
+    FROM inserted i
+    JOIN deleted d ON d.id_cabang = i.id_cabang
+    CROSS APPLY (SELECT (SELECT d.kode_cabang, d.nama_cabang, d.alamat, d.no_kontak, d.aktif FOR JSON PATH, WITHOUT_ARRAY_WRAPPER) AS j) AS od
+    CROSS APPLY (SELECT (SELECT i.kode_cabang, i.nama_cabang, i.alamat, i.no_kontak, i.aktif FOR JSON PATH, WITHOUT_ARRAY_WRAPPER) AS j) AS nd
+    WHERE od.j <> nd.j;
+END;
+GO
+
+-- 7.7 Audit supplier
+CREATE OR ALTER TRIGGER dbo.trg_supplier_audit
+ON dbo.supplier
+AFTER INSERT, UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @aktor INT          = TRY_CAST(SESSION_CONTEXT(N'id_pengguna') AS INT);
+    DECLARE @ip    NVARCHAR(45) = COALESCE(TRY_CAST(SESSION_CONTEXT(N'alamat_ip') AS NVARCHAR(45)), N'0.0.0.0');
+
+    INSERT INTO dbo.log_aktivitas (id_pengguna, aksi, entitas, id_entitas, data_lama, data_baru, alamat_ip)
+    SELECT @aktor, N'SUPPLIER_TAMBAH', N'Supplier', CAST(i.id_supplier AS NVARCHAR(50)), NULL,
+           (SELECT i.kode_supplier, i.nama_supplier, i.nama_kontak, i.no_kontak, i.aktif FOR JSON PATH, WITHOUT_ARRAY_WRAPPER), @ip
+    FROM inserted i
+    WHERE NOT EXISTS (SELECT 1 FROM deleted d WHERE d.id_supplier = i.id_supplier);
+
+    INSERT INTO dbo.log_aktivitas (id_pengguna, aksi, entitas, id_entitas, data_lama, data_baru, alamat_ip)
+    SELECT @aktor, N'SUPPLIER_UBAH', N'Supplier', CAST(i.id_supplier AS NVARCHAR(50)), od.j, nd.j, @ip
+    FROM inserted i
+    JOIN deleted d ON d.id_supplier = i.id_supplier
+    CROSS APPLY (SELECT (SELECT d.kode_supplier, d.nama_supplier, d.nama_kontak, d.no_kontak, d.aktif FOR JSON PATH, WITHOUT_ARRAY_WRAPPER) AS j) AS od
+    CROSS APPLY (SELECT (SELECT i.kode_supplier, i.nama_supplier, i.nama_kontak, i.no_kontak, i.aktif FOR JSON PATH, WITHOUT_ARRAY_WRAPPER) AS j) AS nd
+    WHERE od.j <> nd.j;
+END;
+GO
+
+-- 7.8 Audit pegawai & customer
+CREATE OR ALTER TRIGGER dbo.trg_pegawai_audit
+ON dbo.pegawai
+AFTER INSERT, UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @aktor INT          = TRY_CAST(SESSION_CONTEXT(N'id_pengguna') AS INT);
+    DECLARE @ip    NVARCHAR(45) = COALESCE(TRY_CAST(SESSION_CONTEXT(N'alamat_ip') AS NVARCHAR(45)), N'0.0.0.0');
+
+    INSERT INTO dbo.log_aktivitas (id_pengguna, aksi, entitas, id_entitas, data_lama, data_baru, alamat_ip)
+    SELECT @aktor, N'PEGAWAI_TAMBAH', N'Pegawai', CAST(i.id_pengguna AS NVARCHAR(50)), NULL,
+           (SELECT i.kode_pegawai, i.jabatan, i.gaji_pokok, i.tanggal_masuk FOR JSON PATH, WITHOUT_ARRAY_WRAPPER), @ip
+    FROM inserted i
+    WHERE NOT EXISTS (SELECT 1 FROM deleted d WHERE d.id_pengguna = i.id_pengguna);
+
+    INSERT INTO dbo.log_aktivitas (id_pengguna, aksi, entitas, id_entitas, data_lama, data_baru, alamat_ip)
+    SELECT @aktor, N'PEGAWAI_UBAH', N'Pegawai', CAST(i.id_pengguna AS NVARCHAR(50)), od.j, nd.j, @ip
+    FROM inserted i
+    JOIN deleted d ON d.id_pengguna = i.id_pengguna
+    CROSS APPLY (SELECT (SELECT d.kode_pegawai, d.jabatan, d.gaji_pokok, d.tanggal_masuk FOR JSON PATH, WITHOUT_ARRAY_WRAPPER) AS j) AS od
+    CROSS APPLY (SELECT (SELECT i.kode_pegawai, i.jabatan, i.gaji_pokok, i.tanggal_masuk FOR JSON PATH, WITHOUT_ARRAY_WRAPPER) AS j) AS nd
+    WHERE od.j <> nd.j;
+END;
+GO
+
+CREATE OR ALTER TRIGGER dbo.trg_customer_audit
+ON dbo.customer
+AFTER INSERT, UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @aktor INT          = TRY_CAST(SESSION_CONTEXT(N'id_pengguna') AS INT);
+    DECLARE @ip    NVARCHAR(45) = COALESCE(TRY_CAST(SESSION_CONTEXT(N'alamat_ip') AS NVARCHAR(45)), N'0.0.0.0');
+
+    INSERT INTO dbo.log_aktivitas (id_pengguna, aksi, entitas, id_entitas, data_lama, data_baru, alamat_ip)
+    SELECT @aktor, N'CUSTOMER_TAMBAH', N'Customer', CAST(i.id_pengguna AS NVARCHAR(50)), NULL,
+           (SELECT i.alamat, i.catatan_pelanggan FOR JSON PATH, WITHOUT_ARRAY_WRAPPER), @ip
+    FROM inserted i
+    WHERE NOT EXISTS (SELECT 1 FROM deleted d WHERE d.id_pengguna = i.id_pengguna);
+
+    INSERT INTO dbo.log_aktivitas (id_pengguna, aksi, entitas, id_entitas, data_lama, data_baru, alamat_ip)
+    SELECT @aktor, N'CUSTOMER_UBAH', N'Customer', CAST(i.id_pengguna AS NVARCHAR(50)), od.j, nd.j, @ip
+    FROM inserted i
+    JOIN deleted d ON d.id_pengguna = i.id_pengguna
+    CROSS APPLY (SELECT (SELECT d.alamat, d.catatan_pelanggan FOR JSON PATH, WITHOUT_ARRAY_WRAPPER) AS j) AS od
+    CROSS APPLY (SELECT (SELECT i.alamat, i.catatan_pelanggan FOR JSON PATH, WITHOUT_ARRAY_WRAPPER) AS j) AS nd
+    WHERE od.j <> nd.j;
+END;
+GO
+
+-- 7.9 Audit penggajian
+CREATE OR ALTER TRIGGER dbo.trg_penggajian_audit
+ON dbo.penggajian
+AFTER INSERT, UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @aktor INT          = TRY_CAST(SESSION_CONTEXT(N'id_pengguna') AS INT);
+    DECLARE @ip    NVARCHAR(45) = COALESCE(TRY_CAST(SESSION_CONTEXT(N'alamat_ip') AS NVARCHAR(45)), N'0.0.0.0');
+
+    INSERT INTO dbo.log_aktivitas (id_pengguna, aksi, entitas, id_entitas, data_lama, data_baru, alamat_ip)
+    SELECT @aktor, N'PENGGAJIAN_TAMBAH', N'Penggajian', CAST(i.id_penggajian AS NVARCHAR(50)), NULL,
+           (SELECT i.nomor_slip, i.id_pegawai, i.periode, i.total_gaji, i.status FOR JSON PATH, WITHOUT_ARRAY_WRAPPER), @ip
+    FROM inserted i
+    WHERE NOT EXISTS (SELECT 1 FROM deleted d WHERE d.id_penggajian = i.id_penggajian);
+
+    INSERT INTO dbo.log_aktivitas (id_pengguna, aksi, entitas, id_entitas, data_lama, data_baru, alamat_ip)
+    SELECT @aktor, N'PENGGAJIAN_UBAH', N'Penggajian', CAST(i.id_penggajian AS NVARCHAR(50)), od.j, nd.j, @ip
+    FROM inserted i
+    JOIN deleted d ON d.id_penggajian = i.id_penggajian
+    CROSS APPLY (SELECT (SELECT d.total_gaji, d.metode_bayar, d.status FOR JSON PATH, WITHOUT_ARRAY_WRAPPER) AS j) AS od
+    CROSS APPLY (SELECT (SELECT i.total_gaji, i.metode_bayar, i.status FOR JSON PATH, WITHOUT_ARRAY_WRAPPER) AS j) AS nd
     WHERE od.j <> nd.j;
 END;
 GO
@@ -1031,13 +1713,15 @@ BEGIN
 
     DECLARE @now               DATETIME2(0) = SYSUTCDATETIME();
     DECLARE @role_pengguna     NVARCHAR(20);
+    DECLARE @id_cabang_admin   INT;
+    DECLARE @id_cabang_pesanan INT;
     DECLARE @status_lama       NVARCHAR(20);
     DECLARE @status_bayar_lama NVARCHAR(25);
     DECLARE @id_pelanggan_db   INT;
     DECLARE @dibuat_pada       DATETIME2(0);
     DECLARE @alasan_bersih     NVARCHAR(255) = NULLIF(LTRIM(RTRIM(@alasan_pembatalan)), N'');
 
-    SELECT @role_pengguna = role
+    SELECT @role_pengguna = role, @id_cabang_admin = id_cabang
     FROM dbo.pengguna
     WHERE id_pengguna = @id_pengguna AND aktif = 1;
 
@@ -1049,6 +1733,7 @@ BEGIN
     BEGIN TRAN;
     BEGIN TRY
         SELECT
+            @id_cabang_pesanan = id_cabang,
             @status_lama       = status_pesanan,
             @status_bayar_lama = status_pembayaran,
             @id_pelanggan_db   = id_pelanggan,
@@ -1091,6 +1776,11 @@ BEGIN
         END
         ELSE IF @role_pengguna IN ('Admin', 'Owner')
         BEGIN
+            IF @role_pengguna = 'Admin' AND @id_cabang_admin <> @id_cabang_pesanan
+            BEGIN
+                ;THROW 51018, 'Admin tidak berhak membatalkan pesanan dari cabang lain (ERR-AUTH-CABANG).', 1;
+            END
+
             IF @alasan_bersih IS NULL
             BEGIN
                 ;THROW 51016, 'Alasan pembatalan wajib diisi (ERR-ORD-05).', 1;
@@ -1143,12 +1833,14 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @now    DATETIME2(0) = SYSUTCDATETIME();
-    DECLARE @role   NVARCHAR(20);
-    DECLARE @status NVARCHAR(20);
-    DECLARE @bayar  NVARCHAR(25);
+    DECLARE @now               DATETIME2(0) = SYSUTCDATETIME();
+    DECLARE @role              NVARCHAR(20);
+    DECLARE @id_cabang_admin   INT;
+    DECLARE @id_cabang_pesanan INT;
+    DECLARE @status            NVARCHAR(20);
+    DECLARE @bayar             NVARCHAR(25);
 
-    SELECT @role = role FROM dbo.pengguna WHERE id_pengguna = @id_pengguna AND aktif = 1;
+    SELECT @role = role, @id_cabang_admin = id_cabang FROM dbo.pengguna WHERE id_pengguna = @id_pengguna AND aktif = 1;
     IF @role IS NULL OR @role NOT IN ('Admin', 'Owner')
     BEGIN
         ;THROW 51030, 'Hanya Admin atau Owner yang dapat memulai produksi.', 1;
@@ -1156,13 +1848,18 @@ BEGIN
 
     BEGIN TRAN;
     BEGIN TRY
-        SELECT @status = status_pesanan, @bayar = status_pembayaran
+        SELECT @id_cabang_pesanan = id_cabang, @status = status_pesanan, @bayar = status_pembayaran
         FROM dbo.pesanan WITH (UPDLOCK, ROWLOCK)
         WHERE id_pesanan = @id_pesanan;
 
         IF @status IS NULL
         BEGIN
             ;THROW 51031, 'Pesanan tidak ditemukan.', 1;
+        END
+
+        IF @role = 'Admin' AND @id_cabang_admin <> @id_cabang_pesanan
+        BEGIN
+            ;THROW 51034, 'Admin tidak berhak memproses produksi pesanan dari cabang lain.', 1;
         END
 
         IF @status <> 'PESANAN_BARU'
@@ -1207,21 +1904,23 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @now             DATETIME2(0) = SYSUTCDATETIME();
-    DECLARE @role            NVARCHAR(20);
-    DECLARE @id_pesanan      INT;
-    DECLARE @jenis           NVARCHAR(15);
-    DECLARE @nominal         DECIMAL(14,2);
-    DECLARE @status_bayar    NVARCHAR(25);
-    DECLARE @status_sebelum  NVARCHAR(25);
-    DECLARE @total           DECIMAL(14,2);
-    DECLARE @status_pesanan  NVARCHAR(20);
-    DECLARE @persen_dp       TINYINT = 50;
-    DECLARE @total_diterima  DECIMAL(14,2);
-    DECLARE @bayar_baru      NVARCHAR(25);
-    DECLARE @alasan_bersih   NVARCHAR(255) = NULLIF(LTRIM(RTRIM(@alasan)), N'');
+    DECLARE @now               DATETIME2(0) = SYSUTCDATETIME();
+    DECLARE @role              NVARCHAR(20);
+    DECLARE @id_cabang_admin   INT;
+    DECLARE @id_cabang_pesanan INT;
+    DECLARE @id_pesanan        INT;
+    DECLARE @jenis             NVARCHAR(15);
+    DECLARE @nominal           DECIMAL(14,2);
+    DECLARE @status_bayar      NVARCHAR(25);
+    DECLARE @status_sebelum    NVARCHAR(25);
+    DECLARE @total             DECIMAL(14,2);
+    DECLARE @status_pesanan    NVARCHAR(20);
+    DECLARE @persen_dp         TINYINT = 50;
+    DECLARE @total_diterima    DECIMAL(14,2);
+    DECLARE @bayar_baru        NVARCHAR(25);
+    DECLARE @alasan_bersih     NVARCHAR(255) = NULLIF(LTRIM(RTRIM(@alasan)), N'');
 
-    SELECT @role = role FROM dbo.pengguna WHERE id_pengguna = @id_pengguna AND aktif = 1;
+    SELECT @role = role, @id_cabang_admin = id_cabang FROM dbo.pengguna WHERE id_pengguna = @id_pengguna AND aktif = 1;
     IF @role IS NULL OR @role NOT IN ('Admin', 'Owner')
     BEGIN
         ;THROW 51040, 'Hanya Admin atau Owner yang dapat memverifikasi pembayaran.', 1;
@@ -1253,9 +1952,14 @@ BEGIN
             ;THROW 51043, 'Pembayaran ini sudah pernah diverifikasi.', 1;
         END
 
-        SELECT @total = total_harga, @status_pesanan = status_pesanan
+        SELECT @id_cabang_pesanan = id_cabang, @total = total_harga, @status_pesanan = status_pesanan
         FROM dbo.pesanan WITH (UPDLOCK, ROWLOCK)
         WHERE id_pesanan = @id_pesanan;
+
+        IF @role = 'Admin' AND @id_cabang_admin <> @id_cabang_pesanan
+        BEGIN
+            ;THROW 51047, 'Admin tidak berhak memverifikasi pembayaran dari cabang lain.', 1;
+        END
 
         IF @status_pesanan = 'DIBATALKAN'
         BEGIN
@@ -1289,7 +1993,7 @@ BEGIN
                 SELECT @min_dp = nominal_dp FROM dbo.nota_digital WHERE id_pesanan = @id_pesanan;
                 IF @min_dp IS NULL
                 BEGIN
-                    SELECT @persen_dp = persen_dp FROM dbo.pengaturan_pemesanan WHERE id = 1;
+                    SELECT @persen_dp = persen_dp FROM dbo.pengaturan_pemesanan WHERE id = @id_cabang_pesanan;
                     SET @min_dp = CEILING(@total * (@persen_dp / 100.0));
                 END
                 IF @nominal < @min_dp
@@ -1353,6 +2057,7 @@ GO
 --   - @jenis = 'PENGURANGAN_MANUAL' -> @nilai = jumlah rusak/susut/kedaluwarsa (-)
 --   - @jenis = 'KOREKSI'            -> @nilai = STOK FISIK AKHIR hasil stock opname
 CREATE OR ALTER PROCEDURE dbo.sp_catat_mutasi_stok
+    @id_cabang    INT,
     @id_item      INT,
     @jenis        NVARCHAR(30),
     @nilai        DECIMAL(12,3),
@@ -1364,17 +2069,23 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @now          DATETIME2(0) = SYSUTCDATETIME();
-    DECLARE @role         NVARCHAR(20);
-    DECLARE @stok_lama    DECIMAL(12,3);
-    DECLARE @stok_baru    DECIMAL(12,3);
-    DECLARE @selisih      DECIMAL(12,3);
-    DECLARE @ket_bersih   NVARCHAR(255) = NULLIF(LTRIM(RTRIM(@keterangan)), N'');
+    DECLARE @now            DATETIME2(0) = SYSUTCDATETIME();
+    DECLARE @role           NVARCHAR(20);
+    DECLARE @id_cabang_user INT;
+    DECLARE @stok_lama      DECIMAL(12,3);
+    DECLARE @stok_baru      DECIMAL(12,3);
+    DECLARE @selisih        DECIMAL(12,3);
+    DECLARE @ket_bersih     NVARCHAR(255) = NULLIF(LTRIM(RTRIM(@keterangan)), N'');
 
-    SELECT @role = role FROM dbo.pengguna WHERE id_pengguna = @id_pengguna AND aktif = 1;
+    SELECT @role = role, @id_cabang_user = id_cabang FROM dbo.pengguna WHERE id_pengguna = @id_pengguna AND aktif = 1;
     IF @role IS NULL OR @role NOT IN ('Admin', 'Owner')
     BEGIN
         ;THROW 51050, 'Hanya Admin atau Owner yang dapat mencatat mutasi stok.', 1;
+    END
+
+    IF @role = 'Admin' AND @id_cabang_user <> @id_cabang
+    BEGIN
+        ;THROW 51057, 'Admin hanya dapat mencatat mutasi stok pada cabangnya sendiri.', 1;
     END
 
     IF @jenis NOT IN ('PENAMBAHAN', 'PENGURANGAN_HARIAN', 'PENGURANGAN_MANUAL', 'KOREKSI')
@@ -1394,13 +2105,16 @@ BEGIN
 
     BEGIN TRAN;
     BEGIN TRY
-        SELECT @stok_lama = stok_saat_ini
-        FROM dbo.item_inventaris WITH (UPDLOCK, ROWLOCK)
-        WHERE id_item = @id_item AND aktif = 1;
+        SELECT @stok_lama = sc.stok_saat_ini
+        FROM dbo.stok_cabang sc WITH (UPDLOCK, ROWLOCK)
+        JOIN dbo.item_inventaris i ON i.id_item   = sc.id_item
+        JOIN dbo.cabang c          ON c.id_cabang = sc.id_cabang
+        WHERE sc.id_cabang = @id_cabang AND sc.id_item = @id_item
+          AND i.aktif = 1 AND c.aktif = 1;
 
         IF @stok_lama IS NULL
         BEGIN
-            ;THROW 51054, 'Item inventaris tidak ditemukan atau sudah dinonaktifkan.', 1;
+            ;THROW 51054, 'Stok cabang / item inventaris tidak ditemukan atau tidak aktif.', 1;
         END
 
         IF @jenis = 'PENAMBAHAN'
@@ -1428,28 +2142,29 @@ BEGIN
         END
 
         INSERT INTO dbo.mutasi_stok (
-            id_item, jenis, jumlah, stok_sebelum, stok_sesudah,
+            id_cabang, id_item, jenis, jumlah, stok_sebelum, stok_sesudah,
             keterangan, id_pengguna, waktu
         )
         VALUES (
-            @id_item, @jenis, @selisih, @stok_lama, @stok_baru,
+            @id_cabang, @id_item, @jenis, @selisih, @stok_lama, @stok_baru,
             @ket_bersih, @id_pengguna, @now
         );
 
-        UPDATE dbo.item_inventaris
+        UPDATE dbo.stok_cabang
         SET stok_saat_ini = @stok_baru,
             diubah_pada   = @now
-        WHERE id_item = @id_item;
+        WHERE id_cabang = @id_cabang AND id_item = @id_item;
 
         INSERT INTO dbo.log_aktivitas (id_pengguna, aksi, entitas, id_entitas, data_lama, data_baru, alamat_ip, waktu)
         VALUES (
             @id_pengguna,
             CONCAT(N'STOK_', @jenis),
-            N'ItemInventaris',
-            CAST(@id_item AS NVARCHAR(50)),
+            N'StokCabang',
+            CONCAT(CAST(@id_cabang AS NVARCHAR(20)), N':', CAST(@id_item AS NVARCHAR(20))),
             CONCAT(N'{"stok_saat_ini":', CAST(@stok_lama AS NVARCHAR(30)), N'}'),
             CONCAT(
                 N'{"stok_saat_ini":', CAST(@stok_baru AS NVARCHAR(30)),
+                N',"id_cabang":', CAST(@id_cabang AS NVARCHAR(20)),
                 N',"jenis":"', @jenis,
                 N'","jumlah":', CAST(@selisih AS NVARCHAR(30)),
                 N',"keterangan":"', STRING_ESCAPE(@ket_bersih, 'json'), N'"}'
@@ -1523,5 +2238,5 @@ IF DATABASE_PRINCIPAL_ID(N'efdi_app_user') IS NOT NULL
     GRANT EXECUTE ON dbo.sp_lihat_audit_log TO [efdi_app_user];
 GO
 
-PRINT 'EfdiKitchenDB 02-schema.sql selesai dijalankan (19 tabel, view, fungsi, trigger, dan 5 SP siap).';
+PRINT 'EfdiKitchenDB 02-schema.sql selesai dijalankan (26 tabel termasuk pegawai, customer, cabang, stok_cabang, supplier, & pembelian_supplier siap).';
 GO
