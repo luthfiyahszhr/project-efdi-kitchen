@@ -727,7 +727,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         const failures = failedLoginAttempts + 1;
         setFailedLoginAttempts(failures);
         if (error instanceof ApiError && error.code === 'ERR-LOCK-01') {
-          setLockedUntil(Date.now() + 15 * 60 * 1000);
+          setLockedUntil(Date.now() + 10 * 60 * 1000);
         }
         return {
           ok: false,

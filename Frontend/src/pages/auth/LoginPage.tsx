@@ -111,10 +111,10 @@ export const LoginPage: React.FC = () => {
               >
                 <Lock className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
                 <div>
-                  <p className="font-bold">Akun Terkunci Sementara (15 Menit)</p>
+                  <p className="font-bold">Akun Terkunci Sementara (10 Menit)</p>
                   <p className="mt-0.5 text-xs">
-                    Terdapat 5 kegagalan masuk berturut-turut. Demi keamanan,
-                    percobaan masuk ditahan selama 15 menit.
+                    Terdapat 3 kegagalan masuk berturut-turut. Demi keamanan,
+                    percobaan masuk ditahan selama 10 menit.
                   </p>
                 </div>
               </div>
@@ -128,10 +128,10 @@ export const LoginPage: React.FC = () => {
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 <div>
                   <p className="font-medium">{errorMsg}</p>
-                  {failedLoginAttempts > 0 && failedLoginAttempts < 5 && (
+                  {failedLoginAttempts > 0 && failedLoginAttempts < 3 && (
                     <p className="mt-0.5 text-xs">
-                      Percobaan gagal: {failedLoginAttempts} dari 5 sebelum akun
-                      dikunci 15 menit.
+                      Percobaan gagal: {failedLoginAttempts} dari 3 sebelum akun
+                      dikunci 10 menit.
                     </p>
                   )}
                 </div>
