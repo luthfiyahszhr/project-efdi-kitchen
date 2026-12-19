@@ -271,15 +271,15 @@ export const login: RequestHandler = async (req, res, next) => {
                                     THEN 1 ELSE jumlah_gagal + 1 END,
                 terkunci_sampai = CASE
                   WHEN (CASE WHEN terkunci_sampai IS NOT NULL AND terkunci_sampai <= SYSUTCDATETIME()
-                             THEN 1 ELSE jumlah_gagal + 1 END) >= 5
-                  THEN DATEADD(MINUTE, 15, SYSUTCDATETIME())
+                             THEN 1 ELSE jumlah_gagal + 1 END) >= 3
+                  THEN DATEADD(MINUTE, 10, SYSUTCDATETIME())
                   ELSE NULL
                 END
             OUTPUT INSERTED.jumlah_gagal INTO @failures
             WHERE id_pengguna = @id;
             SELECT jumlah_gagal FROM @failures;
           `);
-          locked = Number(failure.recordset[0]?.jumlah_gagal) >= 5;
+          locked = Number(failure.recordset[0]?.jumlah_gagal) >= 3;
         }
         await logSvc.log({
           transaction: trx,

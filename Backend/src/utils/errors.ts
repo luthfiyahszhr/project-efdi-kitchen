@@ -37,7 +37,7 @@ export const ERR: Record<string, string> = {
   'ERR-ORD-06': 'Batas waktu pembatalan (8 menit) telah habis',
   'ERR-ORD-07': 'Pesanan tidak dapat dibatalkan karena sudah ada bukti pembayaran',
   'ERR-RPT-01': 'Tidak ada transaksi pada periode ini',
-  'ERR-LOCK-01': 'Akun dikunci. Coba lagi dalam 15 menit',
+  'ERR-LOCK-01': 'Akun dikunci. Coba lagi dalam 10 menit',
   'ERR-VAL-06': 'Periksa kembali data yang Anda isi',
   'ERR-VAL-08': 'Verifikasi CAPTCHA gagal. Silakan coba lagi.',
   'ERR-CUST-01': 'Akun customer tidak ditemukan atau tidak aktif',
