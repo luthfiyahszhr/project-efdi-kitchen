@@ -51,6 +51,7 @@ function orderDatabase(t, options, percent = 30, price = '100.25') {
   let nextDetail = 0;
   t.mock.method(operational, 'cekStatus', async () => ({ status: 'BUKA' }));
   return fakeDatabase(t, (query) => {
+    if (query.includes('FROM dbo.cabang')) return [{ id_cabang: 1, kode_cabang: 'PST', nama_cabang: 'Pusat', kota: 'Jakarta', alamat: 'Jl. Test', no_kontak: '081234567890', aktif: true }];
     if (query.includes('SELECT id_produk, nama_paket')) return [{ id_produk: 1, nama_paket: 'Paket', harga_per_porsi: price }];
     if (query.includes('FROM dbo.produk_grup_addon pg')) return options;
     if (query.includes('SELECT persen_dp')) return [{ persen_dp: percent }];
@@ -157,16 +158,15 @@ test('existing persen_dp is preserved when an older client saves operational set
 
 test('stock shortage reports ingredient details and rolls back without stock mutation', async (t) => {
   const { calls, events } = fakeDatabase(t, (query) => {
-    if (query.includes('SELECT role')) return [{ role: 'Admin' }];
-    if (query.includes('SELECT id_pesanan, status_pesanan')) return [{ id_pesanan: 91, status_pesanan: 'PESANAN_BARU', status_pembayaran: 'DP_DITERIMA' }];
-    if (query.includes('SELECT TOP 1 id_mutasi')) return [];
-    if (query.includes('SUM(k.jumlah)')) return [{ id_item: 2, total_kebutuhan: 3 }];
-    if (query.includes('SELECT id_item, nama_item')) return [{ id_item: 2, nama_item: 'Box add-on', satuan: 'pcs', stok_saat_ini: 1 }];
-    throw Error('Unexpected query');
+    if (query.includes('SELECT id_pesanan FROM dbo.pesanan')) return [{ id_pesanan: 91 }];
+    if (query.includes('EXEC dbo.sp_mulai_produksi')) {
+      throw Object.assign(Error('Stok tidak mencukupi: Box add-on'), { number: 51034 });
+    }
+    throw Error(`Unexpected query: ${query}`);
   });
   await assert.rejects(inventory.consumeStock({ user: { id: 7, role: 'Admin' }, kode: 'EFD-ABC123' }),
-    (error) => error.code === 'ERR-STK-01' && error.fields['2'].includes('Box add-on'));
-  assert.equal(events.at(-1), 'rollback');
+    (error) => error.number === 51034 && error.message.includes('Box add-on'));
+  assert.match(calls[1].query, /EXEC dbo\.sp_mulai_produksi/);
   assert.ok(!calls.some((c) => c.query.includes('INSERT INTO dbo.mutasi_stok')));
 });
 
@@ -240,7 +240,7 @@ test('payment verification delegates snapshot rules to SP and keeps the API resp
 
 test('cash DP uses invoice snapshot even after operational DP percentage changes', async (t) => {
   const { calls } = fakeDatabase(t, (query) => {
-    if (query.includes('SELECT id_pesanan, kanal')) return [{ id_pesanan: 91, kanal: 'DATANG_LANGSUNG', status_pesanan: 'MENUNGGU_DP', status_pembayaran: 'BELUM_BAYAR', total_harga: 1000 }];
+    if (query.includes('FROM dbo.pesanan WITH (UPDLOCK')) return [{ id_pesanan: 91, id_cabang: 1, kanal: 'DATANG_LANGSUNG', status_pesanan: 'MENUNGGU_DP', status_pembayaran: 'BELUM_BAYAR', total_harga: 1000 }];
     if (query.includes('SELECT TOP 1 id_pembayaran')) return [];
     if (query.includes('SUM(nominal)')) return [{ total: 0 }];
     if (query.includes('SELECT nominal_dp')) return [{ nominal_dp: 300 }];

@@ -111,7 +111,15 @@ export const ProductReviewsSection: React.FC<{
   }, [productId]);
 
   useEffect(() => {
-    void loadReviews();
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) {
+        void loadReviews();
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [loadReviews, currentUser?.id]);
 
   useEffect(() => {
