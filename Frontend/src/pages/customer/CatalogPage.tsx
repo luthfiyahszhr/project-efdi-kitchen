@@ -271,7 +271,7 @@ export const CatalogPage: React.FC = () => {
             <SplitWordsHeading
               as="h1"
               immediate
-              text="Sajian katering rumahan yang tertata untuk setiap acara Anda"
+              text="Sajian katering rumahan yang tertata untuk setiap acara anda"
               accentWords={['rumahan', 'acara']}
               className="font-brand text-3xl font-bold leading-[1.15] text-[#1D2820] sm:text-4xl lg:text-[42px]"
             />
